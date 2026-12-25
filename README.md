@@ -40,7 +40,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8917`、前端內嵌、免金鑰），�
 - 篩選：縣市／等級／關鍵字（站名、鄉鎮、流域、站號）；示範門檻即時調整
 - 歷史趨勢：本機快照累積圖表（非官方歷史資料庫）；快照不足 2 點時提供標明示範的合成序列（虛線）
 - 淹水感測：IoW 都市淹水感知器需會員未串接；提供 CSV/GeoJSON 匯入（個資欄位自動捨棄）與 6 站合成示範資料（明標示範），示範深度門檻注意 ≥0.1 m／警戒 ≥0.3 m／危險 ≥0.5 m，地圖同圖呈現
-- 訂閱規則示範：本機 CRUD（縣市/測站/最低等級/通知方式示範）與本機測試比對；**未實際推播，未接 Telegram/簡訊**
+- 訂閱規則示範：本機 CRUD（縣市/測站/最低等級/通知方式示範）與本機測試比對；**主服務未實際推播**（Telegram 推播見 telegram/ 獨立範例）
 - CSV 匯出：測站清單、警戒清單（注意以上）、單站趨勢
 - 雙語介面：繁體中文／English 即時切換（localStorage `taiwan-water-level-alert-lang`）；測站等專有名詞維持原文
 - 本機持久化：匯入門檻、淹水感測、訂閱規則、快照存 `STATE_DIR`（預設 `./data`）JSON，固定檔名、原子寫入、匯入 512 KB／2,000 列上限、個資欄位捨棄
@@ -75,6 +75,10 @@ POST   /api/classify                   # 單值分級示範
 - [docs/API.md](docs/API.md)：依實際路由盤點的完整 API 文件。
 - [mcp/README.md](mcp/README.md)：**本 repo 未內建 MCP server**，誠實標示現況，附建議 tool 映射與 HTTP-to-MCP wrapper 範例（未隨專案發布/測試）。
 
+## Telegram Bot 範例
+
+主服務本身不推播；[telegram/](telegram/) 提供獨立範例（純 Python 3 標準函式庫、零依賴）：Bot 指令查詢本機 API（/dashboard、/warnings、/county、/station、/ncdr、/health），以及訂閱推播範例（/subscribe，定期比對注意以上測站、同站同等級去重、升級再通知）。Token 只走環境變數 TELEGRAM_BOT_TOKEN（不入 repo），chat id 白名單 TELEGRAM_ALLOWED_CHAT_IDS，未授權 chat 一律拒絕。免 token 測試：python3 telegram/bot.py --dry-run（mock）；查真實本機 API：--check-api。詳見 [telegram/README.md](telegram/README.md)（雙語）。
+
 ## 建置與執行
 
 需求：Rust toolchain、系統 `curl`（上游抓取子程序）。
@@ -108,7 +112,7 @@ curl http://127.0.0.1:8917/api/health
 - IoW 上游無警戒水位欄位、測值基準混雜（相對水深/絕對高程）；高程型測站需匯入官方警戒值才能判讀
 - 都市淹水感知器需 IoW 會員，未串接；匯入/示範淹水資料非即時感測值
 - 趨勢為本機快照累積，非官方歷史資料庫；服務閒置停止期間不累積
-- 訂閱規則僅示範，未接任何推播通道
+- 主服務訂閱規則僅示範、未接推播通道；推播見 telegram/ 獨立範例（需自備 Bot token 與白名單）
 - 上游更新頻率與可用性由原機關決定；部分測站無即時測值
 - 資料著作權歸原提供機關所有
 
@@ -162,7 +166,7 @@ Upstream responses are cached for 10 minutes; on fetch failure the stale cache i
 - Filters: county / level / keyword (name, town, basin, station ID); adjustable demo thresholds
 - Trend chart: locally accumulated snapshots (not an official history archive); with fewer than 2 snapshots a clearly flagged synthetic demo series is drawn dashed
 - Flood sensors: IoW urban flood sensors require membership and are not connected; CSV/GeoJSON import (personal-data columns dropped) plus 6 synthetic demo sensors (flagged as demo), demo depth thresholds Watch >= 0.1 m / Warning >= 0.3 m / Danger >= 0.5 m, shown on the same map
-- Demo subscription rules: local CRUD (county / station / minimum level / demo channel) with local test matching; **no actual push, no Telegram/SMS connected**
+- Demo subscription rules: local CRUD (county / station / minimum level / demo channel) with local test matching; **no push from the main service** (see the standalone telegram/ example)
 - CSV export: station list, warning list (Watch and above), single-station trend
 - Bilingual UI: instant Traditional Chinese / English switching (localStorage `taiwan-water-level-alert-lang`); proper nouns such as station names stay in the original
 - Local persistence: imported thresholds, flood sensors, subscription rules, and snapshots in `STATE_DIR` (default `./data`) as JSON, with fixed filenames, atomic writes, 512 KB / 2,000-row import caps, and personal-data column dropping
@@ -197,6 +201,10 @@ Write endpoints are for local use; an AI agent must get user confirmation before
 - [docs/API.md](docs/API.md): full API reference inventoried from the actual routes.
 - [mcp/README.md](mcp/README.md): **this repo does not ship an MCP server**; it states the current state honestly, with a suggested tool mapping and an HTTP-to-MCP wrapper example (not shipped or tested with this project).
 
+## Telegram Bot example
+
+The main service itself does not push; [telegram/](telegram/) is a standalone example (Python 3 standard library only, zero dependencies): bot commands querying the local API (/dashboard, /warnings, /county, /station, /ncdr, /health) plus a subscription-push example (/subscribe, periodic matching of watch-and-above stations, same-level dedup, re-notify on escalation). The token comes only from the TELEGRAM_BOT_TOKEN environment variable (never in the repo), chats are restricted by the TELEGRAM_ALLOWED_CHAT_IDS whitelist, and unauthorized chats are refused. Token-free test: python3 telegram/bot.py --dry-run (mock); real local API: --check-api. See [telegram/README.md](telegram/README.md) (bilingual).
+
 ## Build and run
 
 Requirements: Rust toolchain and system `curl` (upstream fetch subprocess).
@@ -230,7 +238,7 @@ The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (featu
 - IoW upstream has no alert-threshold fields and mixes datums (relative depth / absolute elevation); elevation stations need imported official thresholds to be classified
 - Urban flood sensors require IoW membership and are not connected; imported/demo flood data are not live sensor values
 - Trends are locally accumulated snapshots, not an official history archive; nothing accumulates while the service is idle-stopped
-- Subscription rules are a demo; no push channel is connected
+- Main-service subscription rules are a demo with no push channel; see the standalone telegram/ example (bring your own bot token and whitelist)
 - Upstream update frequency and availability are decided by the providing agencies; some stations have no realtime value
 - Data copyright belongs to the providing agencies
 

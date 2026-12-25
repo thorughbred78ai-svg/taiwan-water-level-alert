@@ -1,3 +1,6 @@
 /target
 /data/*.json
 *.bak
+telegram-state.json
+telegram/.env
+.env
