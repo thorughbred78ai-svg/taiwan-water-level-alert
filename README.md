@@ -1,0 +1,245 @@
+# 台灣水位警戒/淹水感測整合平台（taiwan-water-level-alert）
+
+[繁體中文](#繁體中文) | [English](#english)
+
+## 繁體中文
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
+
+![主畫面截圖 Screenshot](docs/screenshot.png)
+
+**一行啟動 / Quick start：** `git clone https://github.com/thorughbred78ai-svg/taiwan-water-level-alert.git && cd taiwan-water-level-alert && cargo run --release`，然後開啟 <http://127.0.0.1:8917>。預編譯 binary（Linux x86_64）見 [Releases](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases)。
+
+創作者：HHHuang。授權：MIT（見 LICENSE）。無 header logo、無金鑰、無個人資料。
+
+> **非官方警戒發布。** 本平台的示範門檻需主管機關核定；「無法判讀」不代表安全。防災決策以主管機關最新公告為準，緊急狀況撥打 119。程式/AI 輸出須經專業判斷，不得作為行政處分或正式警戒之唯一依據。
+
+Rust axum 單一服務（綁 `127.0.0.1:8917`、前端內嵌、免金鑰），整合水利署 IoW 河川/區排水位即時測值與 NCDR 防災警戒，提供警戒分級判讀、地圖、趨勢、淹水感測匯入、訂閱規則示範與 CSV 匯出。
+
+## 資料來源（2026-12-25 實測）
+
+| 來源 | 上游 | 金鑰/會員 | 實測結果 | 本服務 API |
+|---|---|---|---|---|
+| 水利署 IoW 河川/區排水位 | `iot.wra.gov.tw/river/stations` | 免 | 200，全台 1,712 站、20 縣市，最新主測值 17:04，1 小時內新鮮約 1,445 站 | `GET /api/stations`、`/api/dashboard` |
+| NCDR 即時防災警戒 | `alerts.ncdr.nat.gov.tw/RssAtomFeed.ashx` | 免 | 200，112 則 | `GET /api/ncdr` |
+| 水利署 IoW 都市淹水感知器 | `iot.wra.gov.tw/uswg/stations` | **需會員** | **401，未串接**；不繞過登入/驗證、不假造感測值 | `GET /api/sources` 標示；淹水感測改匯入/示範 |
+
+上游快取 10 分鐘；抓取失敗回舊快取並標 `stale`。IoW 河川/區排水位已含排水測站（站名含排水/區排者眾多），為目前免金鑰全國來源；上游**不含警戒水位欄位**，且測值混有相對水深（≤5 m）與絕對高程（>5 m）兩種基準。
+
+## 警戒分級判讀（避免假安全）
+
+- **匯入警戒值優先**（`basis=imported`）：以 CSV 匯入主管機關警戒值（`station_id,watch,warning,danger,source`），來源由匯入者註明；本平台不驗證其官方性，使用前請自行核對文件。
+- **示範門檻**（`basis=demo`）：無匯入值且測值 ≤5 m（相對水深型）才套用可調整示範門檻（預設注意 1.5 m／警戒 2.5 m／危險 3.5 m，邊界值歸入較高等級）。明標示範、需主管機關核定，非官方警戒。
+- **無法判讀**（`level=unknown`）：測值 >5 m（絕對高程型）且無匯入警戒值、無有效測值、測值逾 3 小時或無時間戳者，一律標無法判讀，不計入正常、不顯示為安全。2026-12-25 實測分級：正常 629、注意 59、警戒 30、危險 44、無法判讀 950（高程基準 702、無有效測值 206、逾 3 小時 42）。
+- **趨勢**：以本機累積快照（快取更新時記錄，最多 72 點）與最新測值比較，變化 >0.05 m 為上升/下降，否則持平；資料不足標趨勢未知。
+
+## 功能
+
+- 儀表板：各等級站數、1 小時新鮮站數、最新測值時間、縣市彙總、最接近警戒門檻前 10 站、來源與限制聲明
+- 地圖：Leaflet，OpenStreetMap／國土測繪中心 NLSC 電子地圖底圖，測站依等級著色（灰色＝無法判讀），點選詳情；座標缺失不硬放（`no_coordinates` 計數）
+- 篩選：縣市／等級／關鍵字（站名、鄉鎮、流域、站號）；示範門檻即時調整
+- 歷史趨勢：本機快照累積圖表（非官方歷史資料庫）；快照不足 2 點時提供標明示範的合成序列（虛線）
+- 淹水感測：IoW 都市淹水感知器需會員未串接；提供 CSV/GeoJSON 匯入（個資欄位自動捨棄）與 6 站合成示範資料（明標示範），示範深度門檻注意 ≥0.1 m／警戒 ≥0.3 m／危險 ≥0.5 m，地圖同圖呈現
+- 訂閱規則示範：本機 CRUD（縣市/測站/最低等級/通知方式示範）與本機測試比對；**未實際推播，未接 Telegram/簡訊**
+- CSV 匯出：測站清單、警戒清單（注意以上）、單站趨勢
+- 雙語介面：繁體中文／English 即時切換（localStorage `taiwan-water-level-alert-lang`）；測站等專有名詞維持原文
+- 本機持久化：匯入門檻、淹水感測、訂閱規則、快照存 `STATE_DIR`（預設 `./data`）JSON，固定檔名、原子寫入、匯入 512 KB／2,000 列上限、個資欄位捨棄
+
+## REST API
+
+完整說明見 [docs/API.md](docs/API.md)。
+
+```text
+GET    /api/health
+GET    /api/sources
+GET    /api/dashboard?watch=1.5&warning=2.5&danger=3.5
+GET    /api/stations?county=桃園市&level=warning&q=&limit=200&watch=&warning=&danger=
+GET    /api/stations.geojson?county=&level=&q=&limit=5000
+GET    /api/warning-stations?county=&limit=500
+GET    /api/ncdr?q=&limit=100
+GET    /api/trend?station_id=
+GET    /api/export/stations.csv | /api/export/warnings.csv | /api/export/trend.csv?station_id=
+GET|POST|DELETE /api/thresholds        # 匯入官方警戒值 CSV（寫入）
+GET|POST|DELETE /api/flood-sensors     # 淹水感測匯入/示範（寫入）
+GET|POST /api/subscriptions            # 訂閱規則示範（寫入）
+DELETE /api/subscriptions/{id}
+POST   /api/subscriptions/test         # 本機測試比對，不推播
+POST   /api/classify                   # 單值分級示範
+```
+
+寫入端點僅供本機使用；AI agent 調用寫入端點前需使用者確認。
+
+## AI Agent / Skill / MCP
+
+- [SKILL.md](SKILL.md)：agent 觸發條件、安裝啟動、API 表與 curl 範例、輸入輸出、限制與安全（雙語摘要）。
+- [docs/API.md](docs/API.md)：依實際路由盤點的完整 API 文件。
+- [mcp/README.md](mcp/README.md)：**本 repo 未內建 MCP server**，誠實標示現況，附建議 tool 映射與 HTTP-to-MCP wrapper 範例（未隨專案發布/測試）。
+
+## 建置與執行
+
+需求：Rust toolchain、系統 `curl`（上游抓取子程序）。
+
+```bash
+cargo build --release
+./target/release/taiwan-water-level-alert
+# http://127.0.0.1:8917（PORT 可改埠；STATE_DIR 可改本機狀態目錄，預設 ./data）
+cargo test
+```
+
+## systemd socket activation（閒置自動停）
+
+程式支援 systemd socket activation（無額外依賴）：`taiwan-water-level-alert.socket` 常駐監聽 `127.0.0.1:8917`，第一個連線才喚醒 service（fd 3 傳入 listening socket）；閒置超過 `IDLE_TIMEOUT_SECS` 秒（unit 預設 600，設 0 停用）自行 exit 0，下次連線再喚醒。直接執行 binary 則照常自行 bind。unit 範例在 [`systemd/`](systemd/)（路徑為作者機器佈局，複製後請改 ExecStart / WorkingDirectory）：
+
+```bash
+cp systemd/taiwan-water-level-alert.service systemd/taiwan-water-level-alert.socket ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user disable --now taiwan-water-level-alert.service   # service 不要 enable
+systemctl --user enable --now taiwan-water-level-alert.socket     # 只 enable socket
+curl http://127.0.0.1:8917/api/health
+```
+
+## 記憶體分配器
+
+全域分配器採 [mimalloc](https://github.com/microsoft/mimalloc)（feature `mimalloc`，預設啟用）；`cargo build --release --no-default-features` 可改回系統分配器。小型服務建議 `MIMALLOC_ARENA_EAGER_COMMIT=0` 與 `MIMALLOC_PURGE_DELAY=0` 降低閒置 RSS（systemd unit 已設定）。
+
+## 限制
+
+- 非官方警戒發布；示範門檻與淹水深度門檻均需主管機關核定，無法判讀不代表安全
+- IoW 上游無警戒水位欄位、測值基準混雜（相對水深/絕對高程）；高程型測站需匯入官方警戒值才能判讀
+- 都市淹水感知器需 IoW 會員，未串接；匯入/示範淹水資料非即時感測值
+- 趨勢為本機快照累積，非官方歷史資料庫；服務閒置停止期間不累積
+- 訂閱規則僅示範，未接任何推播通道
+- 上游更新頻率與可用性由原機關決定；部分測站無即時測值
+- 資料著作權歸原提供機關所有
+
+## 相關專案
+
+| 專案 | 說明 | 埠 |
+|---|---|---|
+| [taiwan-water-data](https://github.com/thorughbred78ai-svg/taiwan-water-data) | 台灣即時水情 API 整合 SDK | 8901 |
+| [taiwan-flood-impact](https://github.com/thorughbred78ai-svg/taiwan-flood-impact) | 台灣洪水影響評估引擎 | 8907 |
+| [taoyuan-impact](https://github.com/thorughbred78ai-svg/taoyuan-impact) | 桃園災害影響評估平台 | 8888 |
+| [river-smart-platform](https://github.com/thorughbred78ai-svg/river-smart-platform) | 河川智慧平台 | 8900 |
+| [taiwan-water-level-alert](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert) | 台灣水位警戒/淹水感測整合平台（本工具） | 8917 |
+
+---
+
+## English
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
+
+![Screenshot](docs/screenshot.png)
+
+**Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-water-level-alert.git && cd taiwan-water-level-alert && cargo run --release`, then open <http://127.0.0.1:8917>. A prebuilt Linux x86_64 binary is on [Releases](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases).
+
+Creator: HHHuang. License: MIT (see LICENSE). No header logo, no keys, no personal data.
+
+> **Not an official warning service.** Demo thresholds require authority approval; "Unknown" does not mean safe. Follow official announcements and call 119 in an emergency. Program/AI output requires professional judgment and must not be the sole basis for official decisions or warnings.
+
+A single Rust axum service (bound to `127.0.0.1:8917`, front end embedded, no API key) integrating WRA IoW realtime river/drainage water levels and NCDR disaster alerts, with alert-level classification, a map, trends, flood-sensor import, demo subscription rules, and CSV export.
+
+## Data sources (verified live, 2026-12-25)
+
+| Source | Upstream | Key/membership | Verified result | This service |
+|---|---|---|---|---|
+| WRA IoW river/drainage level | `iot.wra.gov.tw/river/stations` | None | 200, 1,712 stations in 20 counties, latest primary value 17:04, about 1,445 fresh within 1 hour | `GET /api/stations`, `/api/dashboard` |
+| NCDR realtime disaster alerts | `alerts.ncdr.nat.gov.tw/RssAtomFeed.ashx` | None | 200, 112 alerts | `GET /api/ncdr` |
+| WRA IoW urban flood sensors | `iot.wra.gov.tw/uswg/stations` | **Membership** | **401, not connected**; no login bypass, no fabricated values | Marked in `GET /api/sources`; flood sensors via import/demo |
+
+Upstream responses are cached for 10 minutes; on fetch failure the stale cache is returned and marked `stale`. The IoW river endpoint already includes drainage stations and is the current key-free nationwide source. Upstream provides **no alert-threshold fields**, and values mix relative-depth (<= 5 m) and absolute-elevation (> 5 m) datums.
+
+## Alert classification (no false safety)
+
+- **Imported thresholds first** (`basis=imported`): import authority alert levels by CSV (`station_id,watch,warning,danger,source`); the source is cited by the importer. This platform does not verify official status; check the document before use.
+- **Demo thresholds** (`basis=demo`): applied only when no imported value exists and the reading is <= 5 m (relative-depth type). Adjustable; defaults Watch 1.5 m / Warning 2.5 m / Danger 3.5 m, with boundary values escalating to the higher level. Clearly a demo requiring authority approval, not an official warning.
+- **Unknown** (`level=unknown`): elevation-datum readings (> 5 m) without imported thresholds, missing/invalid values, values older than 3 hours, or missing timestamps are Unknown, never counted as Normal and never shown as safe. Verified 2026-12-25: Normal 629, Watch 59, Warning 30, Danger 44, Unknown 950 (702 elevation datum, 206 no valid value, 42 stale over 3 hours).
+- **Trend**: locally accumulated snapshots (recorded on cache refresh, max 72 points) compared with the latest value; changes over 0.05 m are Rising/Falling, otherwise Stable; insufficient data is Trend unknown.
+
+## Features
+
+- Dashboard: counts per level, fresh-within-1-hour count, latest measurement time, county summary, top 10 closest to the warning threshold, sources and limitations
+- Map: Leaflet with OpenStreetMap / NLSC e-Map basemaps, stations colored by level (gray = Unknown), click for details; stations without coordinates are not placed (`no_coordinates` count)
+- Filters: county / level / keyword (name, town, basin, station ID); adjustable demo thresholds
+- Trend chart: locally accumulated snapshots (not an official history archive); with fewer than 2 snapshots a clearly flagged synthetic demo series is drawn dashed
+- Flood sensors: IoW urban flood sensors require membership and are not connected; CSV/GeoJSON import (personal-data columns dropped) plus 6 synthetic demo sensors (flagged as demo), demo depth thresholds Watch >= 0.1 m / Warning >= 0.3 m / Danger >= 0.5 m, shown on the same map
+- Demo subscription rules: local CRUD (county / station / minimum level / demo channel) with local test matching; **no actual push, no Telegram/SMS connected**
+- CSV export: station list, warning list (Watch and above), single-station trend
+- Bilingual UI: instant Traditional Chinese / English switching (localStorage `taiwan-water-level-alert-lang`); proper nouns such as station names stay in the original
+- Local persistence: imported thresholds, flood sensors, subscription rules, and snapshots in `STATE_DIR` (default `./data`) as JSON, with fixed filenames, atomic writes, 512 KB / 2,000-row import caps, and personal-data column dropping
+
+## REST API
+
+See [docs/API.md](docs/API.md) for the full reference.
+
+```text
+GET    /api/health
+GET    /api/sources
+GET    /api/dashboard?watch=1.5&warning=2.5&danger=3.5
+GET    /api/stations?county=&level=warning&q=&limit=200&watch=&warning=&danger=
+GET    /api/stations.geojson?county=&level=&q=&limit=5000
+GET    /api/warning-stations?county=&limit=500
+GET    /api/ncdr?q=&limit=100
+GET    /api/trend?station_id=
+GET    /api/export/stations.csv | /api/export/warnings.csv | /api/export/trend.csv?station_id=
+GET|POST|DELETE /api/thresholds        # import official alert levels CSV (write)
+GET|POST|DELETE /api/flood-sensors     # flood-sensor import/demo (write)
+GET|POST /api/subscriptions            # demo subscription rules (write)
+DELETE /api/subscriptions/{id}
+POST   /api/subscriptions/test         # local test match, no push
+POST   /api/classify                   # single-value classification demo
+```
+
+Write endpoints are for local use; an AI agent must get user confirmation before calling them.
+
+## AI Agent / Skill / MCP
+
+- [SKILL.md](SKILL.md): agent triggers, install/run, API table with curl examples, input/output, limitations and safety (bilingual summary).
+- [docs/API.md](docs/API.md): full API reference inventoried from the actual routes.
+- [mcp/README.md](mcp/README.md): **this repo does not ship an MCP server**; it states the current state honestly, with a suggested tool mapping and an HTTP-to-MCP wrapper example (not shipped or tested with this project).
+
+## Build and run
+
+Requirements: Rust toolchain and system `curl` (upstream fetch subprocess).
+
+```bash
+cargo build --release
+./target/release/taiwan-water-level-alert
+# http://127.0.0.1:8917 (PORT overrides the port; STATE_DIR overrides the local state directory, default ./data)
+cargo test
+```
+
+## systemd socket activation (idle auto-stop)
+
+The program supports systemd socket activation with no extra dependencies: `taiwan-water-level-alert.socket` listens on `127.0.0.1:8917` and wakes the service on the first connection (listening socket passed as fd 3); after idling longer than `IDLE_TIMEOUT_SECS` (600 in the example unit; 0 disables) it exits with code 0 and is woken again by the next connection. Running the binary directly binds as usual. Example units are in [`systemd/`](systemd/) (paths reflect the author's machine; adjust ExecStart / WorkingDirectory after copying):
+
+```bash
+cp systemd/taiwan-water-level-alert.service systemd/taiwan-water-level-alert.socket ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user disable --now taiwan-water-level-alert.service   # do not enable the service
+systemctl --user enable --now taiwan-water-level-alert.socket     # enable only the socket
+curl http://127.0.0.1:8917/api/health
+```
+
+## Memory allocator
+
+The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (feature `mimalloc`, on by default); `cargo build --release --no-default-features` reverts to the system allocator. For small services, `MIMALLOC_ARENA_EAGER_COMMIT=0` and `MIMALLOC_PURGE_DELAY=0` reduce idle RSS (already set in the systemd unit).
+
+## Limitations
+
+- Not an official warning service; demo thresholds and flood-depth thresholds require authority approval, and Unknown does not mean safe
+- IoW upstream has no alert-threshold fields and mixes datums (relative depth / absolute elevation); elevation stations need imported official thresholds to be classified
+- Urban flood sensors require IoW membership and are not connected; imported/demo flood data are not live sensor values
+- Trends are locally accumulated snapshots, not an official history archive; nothing accumulates while the service is idle-stopped
+- Subscription rules are a demo; no push channel is connected
+- Upstream update frequency and availability are decided by the providing agencies; some stations have no realtime value
+- Data copyright belongs to the providing agencies
+
+## Related projects
+
+| Project | Description | Port |
+|---|---|---|
+| [taiwan-water-data](https://github.com/thorughbred78ai-svg/taiwan-water-data) | Taiwan realtime water data API integration SDK | 8901 |
+| [taiwan-flood-impact](https://github.com/thorughbred78ai-svg/taiwan-flood-impact) | Taiwan flood impact assessment engine | 8907 |
+| [taoyuan-impact](https://github.com/thorughbred78ai-svg/taoyuan-impact) | Taoyuan disaster impact assessment platform | 8888 |
+| [river-smart-platform](https://github.com/thorughbred78ai-svg/river-smart-platform) | River smart platform | 8900 |
+| [taiwan-water-level-alert](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert) | Taiwan water-level alert & flood-sensor platform (this tool) | 8917 |

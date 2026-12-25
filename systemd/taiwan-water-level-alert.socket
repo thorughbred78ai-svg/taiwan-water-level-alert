@@ -1,0 +1,8 @@
+[Unit]
+Description=Taiwan Water-Level Alert & Flood-Sensor Platform (Rust axum) socket
+
+[Socket]
+ListenStream=127.0.0.1:8917
+
+[Install]
+WantedBy=sockets.target

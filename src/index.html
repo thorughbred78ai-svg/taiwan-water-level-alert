@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣水位警戒/淹水感測整合平台</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f4f7f9;--card:#fff;--ink:#17303d;--muted:#5b7180;--line:#d7e2e8;--accent:#0d6e9f;--normal:#2e9e5b;--watch:#d9a400;--warning:#e67e22;--danger:#d63a2f;--unknown:#8a97a0}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#0b3d56;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:20px;margin:0}header .sub{font-size:13px;opacity:.85}
+.lang button{background:transparent;color:#fff;border:1px solid #ffffff88;border-radius:6px;padding:5px 12px;cursor:pointer}
+.lang button.on{background:#fff;color:#0b3d56;font-weight:700}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.banner{background:#fff3cd;border:1px solid #e6c65c;border-radius:10px;padding:10px 14px;font-size:14px;margin-bottom:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card .n{font-size:28px;font-weight:800}.card .l{color:var(--muted);font-size:13px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.panel h2{font-size:16px;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label{font-size:13px;color:var(--muted)}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;font-size:14px;background:#fff;color:var(--ink)}
+textarea{width:100%;min-height:74px;font-family:ui-monospace,monospace;font-size:13px}
+button.act{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}
+button.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
+a.btn{display:inline-block;background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:7px 12px;text-decoration:none;font-size:14px}
+#map{height:460px;border-radius:10px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.clickable{cursor:pointer}tr.clickable:hover{background:#eef5f9}
+.badge{display:inline-block;border-radius:20px;color:#fff;padding:1px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.small{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.scroll{max-height:420px;overflow:auto}
+canvas#trend{width:100%;height:220px;border:1px solid var(--line);border-radius:10px;background:#fbfdff}
+footer{color:var(--muted);font-size:12px;padding:10px 20px 30px;max-width:1280px;margin:0 auto}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 data-i18n="title"></h1><div class="sub" data-i18n="subtitle"></div></div>
+  <div class="lang"><button id="lang-zh" type="button">繁中</button> <button id="lang-en" type="button">EN</button></div>
+</header>
+<main>
+  <div class="banner" id="disclaimer"></div>
+
+  <section class="cards" id="kpis"></section>
+
+  <section class="panel">
+    <h2 data-i18n="thresholdTitle"></h2>
+    <div class="row">
+      <label><span data-i18n="watch"></span> (m) <input id="th-watch" type="number" step="0.1" value="1.5" style="width:80px"></label>
+      <label><span data-i18n="warning"></span> (m) <input id="th-warning" type="number" step="0.1" value="2.5" style="width:80px"></label>
+      <label><span data-i18n="danger"></span> (m) <input id="th-danger" type="number" step="0.1" value="3.5" style="width:80px"></label>
+      <button class="act" id="apply-th" type="button" data-i18n="apply"></button>
+      <span class="small" data-i18n="thresholdNote"></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="mapTitle"></h2>
+    <div class="row" style="margin-bottom:10px">
+      <label><span data-i18n="county"></span> <select id="f-county"><option value=""></option></select></label>
+      <label><span data-i18n="level"></span> <select id="f-level">
+        <option value=""></option><option value="normal"></option><option value="watch"></option>
+        <option value="warning"></option><option value="danger"></option><option value="unknown"></option>
+      </select></label>
+      <label><span data-i18n="search"></span> <input id="f-q" type="search" data-i18n-ph="searchPh"></label>
+      <label><span data-i18n="basemap"></span> <select id="f-base"><option value="osm">OpenStreetMap</option><option value="nlsc">NLSC</option></select></label>
+      <button class="act" id="apply-filter" type="button" data-i18n="filter"></button>
+      <a class="btn" id="exp-stations" href="#" data-i18n="exportStations"></a>
+      <a class="btn" id="exp-warnings" href="#" data-i18n="exportWarnings"></a>
+    </div>
+    <div id="map"></div>
+    <div class="small" id="map-note"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2 data-i18n="topTitle"></h2>
+      <div class="scroll"><table><thead><tr>
+        <th data-i18n="station"></th><th data-i18n="county"></th><th data-i18n="value"></th>
+        <th data-i18n="level"></th><th data-i18n="ratio"></th><th data-i18n="trend"></th>
+      </tr></thead><tbody id="top-body"></tbody></table></div>
+    </section>
+    <section class="panel">
+      <h2 data-i18n="countyTitle"></h2>
+      <div class="scroll"><table><thead><tr>
+        <th data-i18n="county"></th><th data-i18n="total"></th><th data-i18n="watch"></th>
+        <th data-i18n="warning"></th><th data-i18n="danger"></th><th data-i18n="unknown"></th>
+      </tr></thead><tbody id="county-body"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2 data-i18n="stationsTitle"></h2>
+    <div class="scroll"><table><thead><tr>
+      <th data-i18n="station"></th><th data-i18n="county"></th><th data-i18n="basin"></th>
+      <th data-i18n="value"></th><th data-i18n="time"></th><th data-i18n="level"></th>
+      <th data-i18n="basis"></th><th data-i18n="trend"></th>
+    </tr></thead><tbody id="stations-body"></tbody></table></div>
+    <div class="small" id="stations-note"></div>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="trendTitle"></h2>
+    <div class="small" id="trend-note"></div>
+    <canvas id="trend" width="1100" height="220"></canvas>
+    <div class="row" style="margin-top:8px"><a class="btn" id="exp-trend" href="#" data-i18n="exportTrend"></a></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2 data-i18n="floodTitle"></h2>
+      <div class="banner" id="flood-note"></div>
+      <div class="row">
+        <button class="ghost" id="flood-demo" type="button" data-i18n="loadDemo"></button>
+        <select id="flood-format"><option value="csv">CSV</option><option value="geojson">GeoJSON</option></select>
+        <button class="act" id="flood-import" type="button" data-i18n="import"></button>
+        <button class="ghost" id="flood-clear" type="button" data-i18n="clear"></button>
+      </div>
+      <textarea id="flood-input" data-i18n-ph="floodPh"></textarea>
+      <div class="scroll"><table><thead><tr>
+        <th data-i18n="station"></th><th data-i18n="county"></th><th data-i18n="depth"></th><th data-i18n="level"></th><th data-i18n="source"></th>
+      </tr></thead><tbody id="flood-body"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2 data-i18n="officialTitle"></h2>
+      <p class="small" data-i18n="officialNote"></p>
+      <textarea id="th-input" data-i18n-ph="officialPh"></textarea>
+      <div class="row">
+        <button class="act" id="th-import" type="button" data-i18n="import"></button>
+        <button class="ghost" id="th-clear" type="button" data-i18n="clear"></button>
+        <span class="small" id="th-status"></span>
+      </div>
+      <h2 style="margin-top:18px" data-i18n="ncdrTitle"></h2>
+      <div class="scroll"><table><thead><tr><th data-i18n="alertType"></th><th data-i18n="effective"></th><th data-i18n="link"></th></tr></thead>
+      <tbody id="ncdr-body"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2 data-i18n="subTitle"></h2>
+    <p class="small" data-i18n="subNote"></p>
+    <div class="row">
+      <label><span data-i18n="county"></span> <input id="sub-county" type="text"></label>
+      <label><span data-i18n="stationId"></span> <input id="sub-station" type="text"></label>
+      <label><span data-i18n="minLevel"></span> <select id="sub-level">
+        <option value="watch"></option><option value="warning" selected></option><option value="danger"></option>
+      </select></label>
+      <label><span data-i18n="channel"></span> <select id="sub-channel">
+        <option value="local-test"></option>
+        <option value="telegram-demo-not-connected"></option>
+        <option value="sms-demo-not-connected"></option>
+      </select></label>
+      <button class="act" id="sub-add" type="button" data-i18n="addRule"></button>
+      <button class="ghost" id="sub-test" type="button" data-i18n="testRules"></button>
+    </div>
+    <div class="scroll"><table><thead><tr>
+      <th>ID</th><th data-i18n="county"></th><th data-i18n="stationId"></th>
+      <th data-i18n="minLevel"></th><th data-i18n="channel"></th><th></th>
+    </tr></thead><tbody id="sub-body"></tbody></table></div>
+    <div class="small" id="sub-result"></div>
+  </section>
+
+  <section class="panel">
+    <h2 data-i18n="sourcesTitle"></h2>
+    <div id="sources" class="small"></div>
+  </section>
+</main>
+<footer><span data-i18n="footer"></span></footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const I18N={
+zh:{title:"台灣水位警戒/淹水感測整合平台",subtitle:"水利署 IoW 河川/區排水位 · NCDR 警戒 · 淹水感測匯入（創作者 HHHuang，MIT）",
+disclaimer:"非官方警戒發布：示範門檻需主管機關核定；測值為絕對高程基準且無匯入警戒值者標「無法判讀」，不代表安全。防災決策以主管機關公告為準，緊急狀況撥打 119。",
+thresholdTitle:"警戒分級門檻（示範，可調整）",watch:"注意",warning:"警戒",danger:"危險",normal:"正常",unknown:"無法判讀",apply:"套用",
+thresholdNote:"示範門檻僅套用測值 ≤5 m 的相對水深型測站；>5 m 絕對高程型無匯入警戒值時標無法判讀。匯入官方警戒值者優先。",
+mapTitle:"測站地圖（依警戒等級著色）",county:"縣市",level:"等級",search:"搜尋",searchPh:"站名/鄉鎮/流域/站號",basemap:"底圖",filter:"篩選",
+exportStations:"匯出測站 CSV",exportWarnings:"匯出警戒清單 CSV",exportTrend:"匯出趨勢 CSV",
+allCounties:"全部縣市",allLevels:"全部等級",
+topTitle:"最接近警戒門檻測站（前 10）",countyTitle:"縣市彙總",stationsTitle:"測站清單（依等級與接近警戒程度排序，顯示前 200）",
+station:"測站",value:"水位 (m)",ratio:"相對警戒門檻",trend:"趨勢",total:"總站數",basin:"流域",time:"測值時間",basis:"判讀依據",
+trendTitle:"歷史趨勢（本機快照累積；不足時示範序列）",trendPick:"點選測站列或地圖測站查看趨勢。",trendDemo:"快照累積不足，虛線為示範序列，非歷史實測。",
+trendSnap:"本機累積快照，非官方歷史資料庫。",points:"點",
+floodTitle:"淹水感測（匯入/示範）",floodNote:"水利署 IoW 都市淹水感知器需會員，未串接（實測 HTTP 401）；不繞過登入、不假造感測值。下方為匯入或合成示範資料，示範門檻：注意 ≥0.1 m、警戒 ≥0.3 m、危險 ≥0.5 m。匯入時個資欄位（電話/聯絡人等）自動捨棄。",
+loadDemo:"載入示範資料",import:"匯入",clear:"清除",depth:"淹水深度 (m)",source:"來源",demo:"示範（合成）",imported:"匯入",
+floodPh:"CSV: id,name,county,town,lat,lon,depth_m（或 depth_cm）／或貼上 GeoJSON FeatureCollection",
+officialTitle:"匯入官方警戒水位（CSV）",officialNote:"格式：station_id,watch,warning,danger,source。匯入值優先於示範門檻，來源請註明主管機關文件；本平台不驗證其官方性，使用前請自行核對。個資欄位自動捨棄，僅存本機。",
+officialPh:"station_id,watch,warning,danger,source",
+ncdrTitle:"NCDR 即時防災警戒",alertType:"警戒類別",effective:"生效",link:"原文",
+subTitle:"訂閱規則（示範）",subNote:"僅本機儲存與本機測試比對，未實際推播，未接 Telegram/簡訊。寫入端點供本機使用，agent 調用前需使用者確認。",
+stationId:"測站編號",minLevel:"最低等級",channel:"通知方式（示範）",addRule:"新增規則",testRules:"本機測試比對",del:"刪除",
+chLocal:"本機測試（不推播）",chTg:"Telegram（示範，未串接）",chSms:"簡訊（示範，未串接）",
+sourcesTitle:"資料來源與更新狀態",footer:"資料著作權歸原提供機關所有；本工具為輔助參考，AI/程式輸出須經專業判斷，不得作為行政處分或正式警戒之唯一依據。",
+kTotal:"測站總數",kFresh:"1 小時內新鮮測值",kLatest:"最新測值時間",kImported:"匯入警戒值站數",
+rising:"上升",falling:"下降",stable:"持平",trendUnknown:"趨勢未知",
+basisDemo:"示範門檻",basisImported:"匯入警戒值",basisNone:"無法判讀",
+mapNote:"座標缺失測站不顯示於地圖。灰色＝無法判讀（非安全）。",shown:"顯示",stationsUnit:"站",
+loading:"載入中…",failed:"載入失敗",matched:"符合",notPushed:"未推播（本機測試）",importedN:"已匯入",droppedPii:"捨棄個資欄位"},
+en:{title:"Taiwan Water-Level Alert & Flood-Sensor Platform",subtitle:"WRA IoW river/drainage levels, NCDR alerts, flood-sensor import (Creator: HHHuang, MIT)",
+disclaimer:"Not an official warning: demo thresholds require authority approval. Elevation-datum stations without imported thresholds are marked Unknown, which does not mean safe. Follow official announcements; call 119 in an emergency.",
+thresholdTitle:"Alert thresholds (demo, adjustable)",watch:"Watch",warning:"Warning",danger:"Danger",normal:"Normal",unknown:"Unknown",apply:"Apply",
+thresholdNote:"Demo thresholds apply only to relative-depth stations (value <= 5 m). Elevation-datum stations (> 5 m) without imported thresholds are Unknown. Imported official thresholds take precedence.",
+mapTitle:"Station map (colored by alert level)",county:"County",level:"Level",search:"Search",searchPh:"Name / town / basin / station ID",basemap:"Basemap",filter:"Filter",
+exportStations:"Export stations CSV",exportWarnings:"Export warnings CSV",exportTrend:"Export trend CSV",
+allCounties:"All counties",allLevels:"All levels",
+topTitle:"Closest to warning threshold (top 10)",countyTitle:"County summary",stationsTitle:"Stations (sorted by level and closeness to warning; first 200)",
+station:"Station",value:"Level (m)",ratio:"Ratio to warning",trend:"Trend",total:"Stations",basin:"Basin",time:"Measured at",basis:"Basis",
+trendTitle:"Trend (locally accumulated snapshots; demo series when insufficient)",trendPick:"Select a station row or map marker to view its trend.",trendDemo:"Too few snapshots; the dashed line is a synthetic demo series, not measured history.",
+trendSnap:"Locally accumulated snapshots, not an official history archive.",points:"points",
+floodTitle:"Flood sensors (import / demo)",floodNote:"WRA IoW urban flood sensors require membership and are not connected (HTTP 401 verified); no login bypass and no fabricated values. Below is imported or synthetic demo data. Demo depth thresholds: Watch >= 0.1 m, Warning >= 0.3 m, Danger >= 0.5 m. Personal-data columns (phone/contact, etc.) are dropped on import.",
+loadDemo:"Load demo data",import:"Import",clear:"Clear",depth:"Depth (m)",source:"Source",demo:"Demo (synthetic)",imported:"Imported",
+floodPh:"CSV: id,name,county,town,lat,lon,depth_m (or depth_cm), or paste a GeoJSON FeatureCollection",
+officialTitle:"Import official alert levels (CSV)",officialNote:"Format: station_id,watch,warning,danger,source. Imported values override demo thresholds; cite the authority document in source. This platform does not verify official status; check before use. Personal-data columns are dropped; stored locally only.",
+officialPh:"station_id,watch,warning,danger,source",
+ncdrTitle:"NCDR realtime disaster alerts",alertType:"Alert type",effective:"Effective",link:"Source",
+subTitle:"Subscription rules (demo)",subNote:"Stored locally with local test matching only; no actual push, no Telegram/SMS connected. Write endpoints are for local use; an agent must get user confirmation before calling them.",
+stationId:"Station ID",minLevel:"Minimum level",channel:"Channel (demo)",addRule:"Add rule",testRules:"Run local test",del:"Delete",
+chLocal:"Local test (no push)",chTg:"Telegram (demo, not connected)",chSms:"SMS (demo, not connected)",
+sourcesTitle:"Data sources and freshness",footer:"Data copyright belongs to the providing agencies. This tool is a reference aid; program/AI output requires professional judgment and must not be the sole basis for official decisions or warnings.",
+kTotal:"Total stations",kFresh:"Fresh within 1 hour",kLatest:"Latest measurement",kImported:"Stations with imported thresholds",
+rising:"Rising",falling:"Falling",stable:"Stable",trendUnknown:"Trend unknown",
+basisDemo:"Demo threshold",basisImported:"Imported threshold",basisNone:"Unknown",
+mapNote:"Stations without coordinates are not placed on the map. Gray = Unknown (not safe).",shown:"Showing",stationsUnit:"stations",
+loading:"Loading...",failed:"Failed to load",matched:"matched",notPushed:"not pushed (local test)",importedN:"Imported",droppedPii:"personal-data columns dropped"}
+};
+const COUNTY_EN={"臺北市":"Taipei City","新北市":"New Taipei City","桃園市":"Taoyuan City","臺中市":"Taichung City","臺南市":"Tainan City","高雄市":"Kaohsiung City","基隆市":"Keelung City","新竹市":"Hsinchu City","嘉義市":"Chiayi City","新竹縣":"Hsinchu County","苗栗縣":"Miaoli County","彰化縣":"Changhua County","南投縣":"Nantou County","雲林縣":"Yunlin County","嘉義縣":"Chiayi County","屏東縣":"Pingtung County","宜蘭縣":"Yilan County","花蓮縣":"Hualien County","臺東縣":"Taitung County","澎湖縣":"Penghu County","金門縣":"Kinmen County","連江縣":"Lienchiang County"};
+let lang=localStorage.getItem("taiwan-water-level-alert-lang")||"zh";
+const t=k=>(I18N[lang]&&I18N[lang][k])||I18N.zh[k]||k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const COLORS={normal:"#2e9e5b",watch:"#d9a400",warning:"#e67e22",danger:"#d63a2f",unknown:"#8a97a0"};
+const badge=l=>`<span class="badge" style="background:${COLORS[l]||COLORS.unknown}">${esc(t(l))}</span>`;
+const countyLabel=c=>lang==="en"?(COUNTY_EN[c]||c):c;
+const trendLabel=v=>t(v==="rising"?"rising":v==="falling"?"falling":v==="stable"?"stable":"trendUnknown");
+const basisLabel=b=>t(b==="demo"?"basisDemo":b==="imported"?"basisImported":"basisNone");
+let map,baseLayer,stationLayer,floodLayer,selectedStation="",lastDashboard=null,lastStations=[],lastFlood=[],lastNcdr=[],lastSubs=[],lastSources=null;
+
+function thresholds(){return{watch:document.getElementById("th-watch").value,warning:document.getElementById("th-warning").value,danger:document.getElementById("th-danger").value}}
+function filterParams(extra={}){const p=new URLSearchParams({...thresholds(),...extra});
+  const c=document.getElementById("f-county").value,l=document.getElementById("f-level").value,q=document.getElementById("f-q").value.trim();
+  if(c)p.set("county",c);if(l)p.set("level",l);if(q)p.set("q",q);return p}
+async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" "+r.status);return r.json()}
+async function sendJSON(url,method,body){const r=await fetch(url,{method,headers:{"content-type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d}
+
+function applyLang(){
+  document.documentElement.lang=lang==="zh"?"zh-Hant":"en";
+  document.title=t("title");
+  document.querySelectorAll("[data-i18n]").forEach(el=>el.textContent=t(el.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(el=>el.placeholder=t(el.dataset.i18nPh));
+  document.getElementById("lang-zh").textContent=lang==="zh"?"繁中":"ZH";
+  document.getElementById("lang-zh").classList.toggle("on",lang==="zh");
+  document.getElementById("lang-en").classList.toggle("on",lang==="en");
+  document.getElementById("disclaimer").textContent=t("disclaimer");
+  document.getElementById("flood-note").textContent=t("floodNote");
+  const lv=document.getElementById("f-level");
+  [...lv.options].forEach(o=>o.textContent=o.value?t(o.value):t("allLevels"));
+  const fc=document.getElementById("f-county");
+  [...fc.options].forEach(o=>o.textContent=o.value?countyLabel(o.value):t("allCounties"));
+  const sl=document.getElementById("sub-level");
+  [...sl.options].forEach(o=>o.textContent=t(o.value));
+  const ch=document.getElementById("sub-channel");
+  ch.options[0].textContent=t("chLocal");ch.options[1].textContent=t("chTg");ch.options[2].textContent=t("chSms");
+  renderAll();
+  if(selectedStation)selectStation(selectedStation);
+  loadThresholdStatus().catch(()=>{});
+}
+function renderAll(){renderKpis();renderTop();renderCounties();renderStations();renderFlood();renderNcdr();renderSubs();renderSources();updateExportLinks()}
+function updateExportLinks(){
+  document.getElementById("exp-stations").href="/api/export/stations.csv?"+filterParams();
+  document.getElementById("exp-warnings").href="/api/export/warnings.csv?"+filterParams();
+  document.getElementById("exp-trend").href="/api/export/trend.csv?station_id="+encodeURIComponent(selectedStation);
+}
+function renderKpis(){
+  const el=document.getElementById("kpis");if(!lastDashboard){el.innerHTML=`<div class="card">${esc(t("loading"))}</div>`;return}
+  const c=lastDashboard.counts;
+  const card=(label,n,color)=>`<div class="card"><div class="n">${color?`<span class="dot" style="background:${color}"></span>`:""}${esc(n)}</div><div class="l">${esc(label)}</div></div>`;
+  el.innerHTML=card(t("kTotal"),lastDashboard.total)+card(t("normal"),c.normal,COLORS.normal)+card(t("watch"),c.watch,COLORS.watch)
+    +card(t("warning"),c.warning,COLORS.warning)+card(t("danger"),c.danger,COLORS.danger)+card(t("unknown"),c.unknown,COLORS.unknown)
+    +card(t("kFresh"),lastDashboard.fresh_1h)+card(t("kImported"),lastDashboard.imported_threshold_stations)
+    +`<div class="card"><div class="n" style="font-size:16px">${esc((lastDashboard.latest_timestamp||"").replace("T"," ").slice(0,16))}</div><div class="l">${esc(t("kLatest"))}</div></div>`;
+}
+function stationRow(v,cols){
+  const cells={
+    name:`<td>${esc(v.name)}<div class="small">${esc(v.station_id)}</div></td>`,
+    county:`<td>${esc(countyLabel(v.county_short))} ${esc(lang==="zh"?v.town:"")}</td>`,
+    basin:`<td>${esc(lang==="zh"?v.basin:"")}</td>`,
+    value:`<td>${v.value_m==null?"-":Number(v.value_m).toFixed(3)}</td>`,
+    time:`<td>${esc((v.timestamp||"").replace("T"," ").slice(0,16))}</td>`,
+    level:`<td>${badge(v.level)}</td>`,
+    ratio:`<td>${v.ratio_to_warning==null?"-":(v.ratio_to_warning*100).toFixed(0)+"%"}</td>`,
+    basis:`<td>${esc(basisLabel(v.level_basis))}</td>`,
+    trend:`<td>${esc(trendLabel(v.trend))}${v.trend_delta_m==null?"":" ("+(v.trend_delta_m>=0?"+":"")+Number(v.trend_delta_m).toFixed(3)+" m)"}</td>`};
+  return `<tr class="clickable" data-station="${esc(v.station_id)}">${cols.map(c=>cells[c]).join("")}</tr>`;
+}
+function bindRows(scope){scope.querySelectorAll("tr[data-station]").forEach(tr=>tr.onclick=()=>selectStation(tr.dataset.station))}
+function renderTop(){const el=document.getElementById("top-body");
+  el.innerHTML=lastDashboard?lastDashboard.top_closest_to_warning.map(v=>stationRow(v,["name","county","value","level","ratio","trend"])).join(""):"";
+  bindRows(el)}
+function renderCounties(){const el=document.getElementById("county-body");
+  el.innerHTML=lastDashboard?lastDashboard.counties.map(c=>`<tr><td>${esc(countyLabel(c.county))}</td><td>${c.total}</td><td>${c.watch}</td><td>${c.warning}</td><td>${c.danger}</td><td>${c.unknown}</td></tr>`).join(""):""}
+function renderStations(){const el=document.getElementById("stations-body");
+  el.innerHTML=lastStations.map(v=>stationRow(v,["name","county","basin","value","time","level","basis","trend"])).join("");
+  document.getElementById("stations-note").textContent=`${t("shown")} ${lastStations.length} ${t("stationsUnit")}`;
+  bindRows(el)}
+function renderFlood(){const el=document.getElementById("flood-body");
+  el.innerHTML=lastFlood.map(s=>`<tr><td>${esc(lang==="en"&&s.demo?s.name.replace("示範淹水感測","Demo flood sensor").replace("（合成）"," (synthetic)"):s.name)}<div class="small">${esc(s.id)}</div></td><td>${esc(countyLabel(s.county))} ${esc(lang==="zh"?s.town:"")}</td><td>${s.depth_m==null?"-":Number(s.depth_m).toFixed(2)}</td><td>${badge(s.level)}</td><td>${esc(s.demo?t("demo"):t("imported"))}</td></tr>`).join("");
+  drawFloodLayer()}
+function renderNcdr(){document.getElementById("ncdr-body").innerHTML=lastNcdr.map(a=>
+  `<tr><td>${esc(lang==="zh"?a.title:a.agency)}</td><td>${esc(lang==="zh"?(a.effective||""):(a.updated||"").replace("T"," ").slice(0,16))}</td><td>${a.link?`<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(t("link"))}</a>`:""}</td></tr>`).join("")}
+function renderSubs(){const el=document.getElementById("sub-body");
+  const chLabel=c=>t(c==="local-test"?"chLocal":c.startsWith("telegram")?"chTg":"chSms");
+  el.innerHTML=lastSubs.map(s=>`<tr><td>${esc(s.id)}</td><td>${esc(countyLabel(s.county))}</td><td>${esc(s.station_id)}</td><td>${badge(s.min_level)}</td><td>${esc(chLabel(s.channel))}</td><td><button class="ghost" data-del="${esc(s.id)}" type="button">${esc(t("del"))}</button></td></tr>`).join("");
+  el.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{await sendJSON("/api/subscriptions/"+encodeURIComponent(b.dataset.del),"DELETE");loadSubs()})}
+function renderSources(){const el=document.getElementById("sources");if(!lastSources){el.textContent=t("loading");return}
+  el.innerHTML=lastSources.sources.map(s=>`<div><strong>${esc(lang==="zh"?s.name_zh:s.name_en)}</strong> · ${esc(s.status)} · ${s.count} · ${esc(s.latest_timestamp||"")} · ${esc(lang==="zh"?(s.note_zh||""):(s.note_en||""))}</div>`).join("")}
+
+function initMap(){
+  map=L.map("map",{preferCanvas:true}).setView([23.8,121.0],8);
+  setBase("osm");stationLayer=L.layerGroup().addTo(map);floodLayer=L.layerGroup().addTo(map);
+}
+function setBase(kind){
+  if(baseLayer)map.removeLayer(baseLayer);
+  baseLayer=kind==="nlsc"
+    ?L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"NLSC",maxZoom:19})
+    :L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors",maxZoom:19});
+  baseLayer.addTo(map);
+}
+async function loadMap(){
+  const gj=await getJSON("/api/stations.geojson?"+filterParams({limit:5000}));
+  stationLayer.clearLayers();
+  gj.features.forEach(f=>{const p=f.properties,[lon,lat]=f.geometry.coordinates;
+    const m=L.circleMarker([lat,lon],{radius:5,color:"#fff",weight:1,fillColor:COLORS[p.level]||COLORS.unknown,fillOpacity:.9});
+    m.bindPopup(`<strong>${esc(p.name)}</strong><br>${esc(countyLabel(p.county_short))} ${esc(lang==="zh"?p.town:"")}<br>${esc(t("value"))}: ${p.value_m==null?"-":Number(p.value_m).toFixed(3)}<br>${esc(t("level"))}: ${esc(t(p.level))} (${esc(basisLabel(p.level_basis))})<br>${esc(t("trend"))}: ${esc(trendLabel(p.trend))}<br>${esc((p.timestamp||"").replace("T"," ").slice(0,16))}`);
+    m.on("click",()=>selectStation(p.station_id));m.addTo(stationLayer)});
+  document.getElementById("map-note").textContent=`${t("shown")} ${gj.features.length} ${t("stationsUnit")} · ${t("mapNote")}`;
+}
+function drawFloodLayer(){
+  if(!floodLayer)return;floodLayer.clearLayers();
+  lastFlood.filter(s=>s.lat!=null&&s.lon!=null).forEach(s=>{
+    L.circleMarker([s.lat,s.lon],{radius:9,color:"#17303d",weight:2,fillColor:COLORS[s.level]||COLORS.unknown,fillOpacity:.95})
+      .bindPopup(`<strong>${esc(s.name)}</strong><br>${esc(t("depth"))}: ${s.depth_m==null?"-":Number(s.depth_m).toFixed(2)}<br>${esc(t(s.level))} · ${esc(s.demo?t("demo"):t("imported"))}`)
+      .addTo(floodLayer)});
+}
+async function selectStation(id){
+  selectedStation=id;updateExportLinks();
+  try{
+    const d=await getJSON("/api/trend?station_id="+encodeURIComponent(id));
+    const pts=d.points.length>=2?d.points:d.demo_series;
+    document.getElementById("trend-note").textContent=
+      `${d.station_name||id} · ${pts.length} ${t("points")} · ${t("trend")}: ${trendLabel(d.trend)} · ${d.demo?t("trendDemo"):t("trendSnap")}`;
+    drawTrend(pts,d.demo);
+  }catch(e){document.getElementById("trend-note").textContent=t("failed")+": "+e.message}
+}
+function drawTrend(pts,demo){
+  const cv=document.getElementById("trend"),ctx=cv.getContext("2d");
+  ctx.clearRect(0,0,cv.width,cv.height);if(!pts.length)return;
+  const vals=pts.map(p=>p.value_m),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*0.15||0.1;
+  const X=i=>40+i*(cv.width-60)/Math.max(1,pts.length-1);
+  const Y=v=>cv.height-30-(v-(min-pad))*((cv.height-60)/((max+pad)-(min-pad)));
+  ctx.strokeStyle="#d7e2e8";ctx.beginPath();ctx.moveTo(40,10);ctx.lineTo(40,cv.height-30);ctx.lineTo(cv.width-20,cv.height-30);ctx.stroke();
+  ctx.strokeStyle="#0d6e9f";ctx.lineWidth=2;ctx.setLineDash(demo?[6,5]:[]);ctx.beginPath();
+  pts.forEach((p,i)=>i?ctx.lineTo(X(i),Y(p.value_m)):ctx.moveTo(X(i),Y(p.value_m)));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#17303d";ctx.font="13px system-ui";
+  ctx.fillText(max.toFixed(3)+" m",44,20);ctx.fillText(min.toFixed(3)+" m",44,cv.height-36);
+}
+async function loadMain(){
+  const th=new URLSearchParams(thresholds());
+  lastDashboard=await getJSON("/api/dashboard?"+th);
+  const fc=document.getElementById("f-county"),cur=fc.value;
+  fc.innerHTML=`<option value="">${esc(t("allCounties"))}</option>`+lastDashboard.counties.map(c=>`<option value="${esc(c.county)}">${esc(countyLabel(c.county))}</option>`).join("");
+  fc.value=cur;
+  const st=await getJSON("/api/stations?"+filterParams({limit:200}));
+  lastStations=st.stations;
+  renderAll();await loadMap();
+}
+async function loadFlood(){const d=await getJSON("/api/flood-sensors");lastFlood=d.sensors;renderFlood()}
+async function loadNcdr(){const d=await getJSON("/api/ncdr?limit=50");lastNcdr=d.alerts;renderNcdr()}
+async function loadSubs(){const d=await getJSON("/api/subscriptions");lastSubs=d.subscriptions;renderSubs()}
+async function loadSources(){lastSources=await getJSON("/api/sources");renderSources()}
+async function loadThresholdStatus(){const d=await getJSON("/api/thresholds");
+  document.getElementById("th-status").textContent=`${t("kImported")}: ${d.total}`}
+
+document.getElementById("lang-zh").onclick=()=>{lang="zh";localStorage.setItem("taiwan-water-level-alert-lang",lang);applyLang();loadMap().catch(()=>{})};
+document.getElementById("lang-en").onclick=()=>{lang="en";localStorage.setItem("taiwan-water-level-alert-lang",lang);applyLang();loadMap().catch(()=>{})};
+document.getElementById("apply-th").onclick=()=>loadMain().catch(e=>alert(e.message));
+document.getElementById("apply-filter").onclick=()=>loadMain().catch(e=>alert(e.message));
+document.getElementById("f-base").onchange=e=>setBase(e.target.value);
+document.getElementById("flood-demo").onclick=async()=>{await sendJSON("/api/flood-sensors","POST",{demo:true});loadFlood()};
+document.getElementById("flood-import").onclick=async()=>{
+  try{const d=await sendJSON("/api/flood-sensors","POST",{format:document.getElementById("flood-format").value,content:document.getElementById("flood-input").value});
+    alert(`${t("importedN")} ${d.imported}, ${t("droppedPii")} ${d.dropped_pii_columns}`);loadFlood()}catch(e){alert(e.message)}};
+document.getElementById("flood-clear").onclick=async()=>{await sendJSON("/api/flood-sensors","DELETE");loadFlood()};
+document.getElementById("th-import").onclick=async()=>{
+  try{const d=await sendJSON("/api/thresholds","POST",{content:document.getElementById("th-input").value});
+    alert(`${t("importedN")} ${d.imported}, ${t("droppedPii")} ${d.dropped_pii_columns}`);loadThresholdStatus();loadMain()}catch(e){alert(e.message)}};
+document.getElementById("th-clear").onclick=async()=>{await sendJSON("/api/thresholds","DELETE");loadThresholdStatus();loadMain()};
+document.getElementById("sub-add").onclick=async()=>{
+  try{await sendJSON("/api/subscriptions","POST",{county:document.getElementById("sub-county").value,station_id:document.getElementById("sub-station").value,
+    min_level:document.getElementById("sub-level").value,channel:document.getElementById("sub-channel").value});loadSubs()}catch(e){alert(e.message)}};
+document.getElementById("sub-test").onclick=async()=>{
+  const d=await sendJSON("/api/subscriptions/test?"+new URLSearchParams(thresholds()),"POST",{});
+  document.getElementById("sub-result").textContent=d.results.map(r=>`${r.subscription_id}: ${t("matched")} ${r.matched_count}, ${t("notPushed")}`).join(" · ")};
+
+initMap();applyLang();
+document.getElementById("trend-note").textContent=t("trendPick");
+loadMain().then(()=>{if(lastStations.length)selectStation(lastStations[0].station_id)}).catch(e=>{
+  document.getElementById("kpis").innerHTML=`<div class="card">${esc(t("failed"))}: ${esc(e.message)}</div>`});
+loadFlood().catch(()=>{});loadNcdr().catch(()=>{});loadSubs().catch(()=>{});
+loadSources().catch(()=>{});loadThresholdStatus().catch(()=>{});
+</script>
+</body>
+</html>
