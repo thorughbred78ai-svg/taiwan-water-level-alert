@@ -436,7 +436,7 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 
 [[package]]
 name = "taiwan-water-level-alert"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "axum",
  "mimalloc",
