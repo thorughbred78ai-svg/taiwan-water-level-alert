@@ -17,6 +17,10 @@
 //   - 測值 >5m（絕對高程型）無匯入警戒值、無測值、測值過舊或無效值
 //     一律標「無法判讀」(unknown)，不計入正常、不顯示為安全。
 //
+// v1.2.0 時間序列/指標：歷線來自本機累積之 IoW 即時快照（真實測值、標期間），
+// 無免金鑰官方歷史源時標 cannot_judge，不內插、不以合成序列冒充歷史；
+// 異常值（sentinel <=-999、<= -10 m、>=10000 m 等）排除並計數。
+//
 // 上游抓取以系統 curl 子程序進行（與同系列專案一致）；快取 10 分鐘，
 // 抓取失敗回舊快取並標 stale。本機狀態（門檻/淹水感測/訂閱規則/快照）
 // 以 JSON 持久化於 STATE_DIR（預設 ./data），固定檔名、原子寫入、大小上限、
@@ -281,6 +285,10 @@ fn classify(
         Some(v) if v.is_finite() && v > -100.0 && v < 10000.0 => v,
         _ => return (Level::Unknown, "none", "no_valid_value"),
     };
+    if v <= -10.0 {
+        // Sentinel/suspect negative (e.g. -9999, -51 m): anomalous, never Normal.
+        return (Level::Unknown, "none", "anomalous_value");
+    }
     if let Some(age) = age_secs {
         if age > STALE_UNKNOWN_SECS {
             return (Level::Unknown, "none", "stale_over_3h");
@@ -425,6 +433,7 @@ struct Station {
     value_m: Option<f64>,
     measurement_name: String,
     timestamp: String,
+    anomaly_count: usize,
 }
 
 fn county_short(c: &str) -> String {
@@ -442,6 +451,7 @@ fn parse_stations(body: &str) -> Result<Vec<Station>, String> {
         // Primary water-level measurement: exact 水位 first, then checked,
         // excluding forecasts/old series; cm converted to m; sentinel dropped.
         let mut cands: Vec<(i32, String, f64, String)> = Vec::new();
+        let mut anomaly_count = 0usize;
         for m in st["Measurements"].as_array().cloned().unwrap_or_default() {
             let name = m["Name"].as_str().unwrap_or("");
             let ts = m["TimeStamp"].as_str().unwrap_or("");
@@ -451,13 +461,18 @@ fn parse_stations(body: &str) -> Result<Vec<Station>, String> {
             if !name.contains("水位") {
                 continue;
             }
+            let is_primary = name == "水位" || name.contains("檢核");
             let raw = match m["Value"].as_f64() {
-                Some(v) if v.is_finite() && v > -100000.0 => v,
+                Some(v) if v.is_finite() => v,
                 _ => continue,
             };
             let unit = m["SIUnit"].as_str().unwrap_or("m");
             let value_m = if unit == "cm" { raw / 100.0 } else { raw };
-            if !(-100.0..10000.0).contains(&value_m) {
+            if raw <= -999.0 || !(-100.0..10000.0).contains(&value_m) {
+                // Sentinel (-9999 / -999998) or extreme value: excluded, counted.
+                if is_primary {
+                    anomaly_count += 1;
+                }
                 continue;
             }
             let prio = if name == "水位" {
@@ -493,6 +508,7 @@ fn parse_stations(body: &str) -> Result<Vec<Station>, String> {
             value_m,
             measurement_name,
             timestamp,
+            anomaly_count,
         });
     }
     Ok(out)
@@ -523,7 +539,11 @@ fn record_snapshot(app: &App, stations: &[Station]) {
     }
     let values: HashMap<String, f64> = stations
         .iter()
-        .filter_map(|s| s.value_m.map(|v| (s.station_id.clone(), v)))
+        .filter_map(|s| {
+            s.value_m
+                .filter(|v| valid_series_value(*v))
+                .map(|v| (s.station_id.clone(), v))
+        })
         .collect();
     if values.is_empty() {
         return;
@@ -538,20 +558,134 @@ fn record_snapshot(app: &App, stations: &[Station]) {
     save_json(&dir, "snapshots.json", &copy);
 }
 
-fn station_points(app: &App, station_id: &str, current: Option<(i64, f64)>) -> Vec<(i64, f64)> {
+/// A value usable in a time series: excludes sentinels (-9999/-999998),
+/// suspect negatives (<= -10 m) and extremes (>= 10000 m). No interpolation.
+fn valid_series_value(v: f64) -> bool {
+    v.is_finite() && v > -10.0 && v < 10000.0
+}
+
+fn epoch_to_iso_taipei(epoch: i64) -> String {
+    let t = epoch + 8 * 3600;
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    // civil-from-days (Howard Hinnant's algorithm)
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}+08:00",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+/// Valid series points plus the count of excluded anomalous points.
+fn series_points(
+    app: &App,
+    station_id: &str,
+    current: Option<(i64, f64)>,
+) -> (Vec<(i64, f64)>, usize) {
     let snaps = app.snapshots.lock().unwrap();
-    let mut pts: Vec<(i64, f64)> = snaps
+    let mut raw: Vec<(i64, f64)> = snaps
         .iter()
         .filter_map(|s| s.values.get(station_id).map(|v| (s.ts, *v)))
         .collect();
     drop(snaps);
-    if let Some((ts, v)) = current {
-        if pts.last().map(|(t, _)| *t) != Some(ts) {
-            pts.push((ts, v));
+    if let Some(p) = current {
+        // Avoid duplicating the just-recorded snapshot: its timestamp is the
+        // recording time, the current point carries the measurement time.
+        let dup = raw
+            .iter()
+            .max_by_key(|(t, _)| *t)
+            .map(|(t, v)| (p.0 - t).abs() <= 900 && *v == p.1)
+            .unwrap_or(false);
+        if !dup {
+            raw.push(p);
         }
     }
-    pts.sort_by_key(|(t, _)| *t);
-    pts
+    raw.sort_by_key(|(t, _)| *t);
+    let mut excluded = 0usize;
+    let mut by_ts: std::collections::BTreeMap<i64, f64> = std::collections::BTreeMap::new();
+    for (ts, v) in raw {
+        if valid_series_value(v) {
+            by_ts.insert(ts, v);
+        } else {
+            excluded += 1;
+        }
+    }
+    (by_ts.into_iter().collect(), excluded)
+}
+
+fn station_points(app: &App, station_id: &str, current: Option<(i64, f64)>) -> Vec<(i64, f64)> {
+    series_points(app, station_id, current).0
+}
+
+fn series_stats(pts: &[(i64, f64)]) -> Value {
+    if pts.is_empty() {
+        return json!({"count":0,"min_m":null,"max_m":null,"mean_m":null,
+            "latest_m":null,"first_epoch":null,"last_epoch":null,
+            "first_time":null,"last_time":null,"span_secs":null,"delta_first_last_m":null});
+    }
+    let min = pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let max = pts.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    let mean = pts.iter().map(|p| p.1).sum::<f64>() / pts.len() as f64;
+    json!({
+        "count": pts.len(), "min_m": min, "max_m": max,
+        "mean_m": (mean * 1000.0).round() / 1000.0,
+        "latest_m": pts.last().unwrap().1,
+        "first_epoch": pts.first().unwrap().0, "last_epoch": pts.last().unwrap().0,
+        "first_time": epoch_to_iso_taipei(pts.first().unwrap().0),
+        "last_time": epoch_to_iso_taipei(pts.last().unwrap().0),
+        "span_secs": pts.last().unwrap().0 - pts.first().unwrap().0,
+        "delta_first_last_m": ((pts.last().unwrap().1 - pts.first().unwrap().1) * 1000.0).round() / 1000.0,
+    })
+}
+
+/// Snapshot-archive coverage across all stations (valid points only).
+fn snapshot_coverage(app: &App) -> Value {
+    let snaps = app.snapshots.lock().unwrap();
+    let mut per_station: HashMap<&str, usize> = HashMap::new();
+    let mut valid_points = 0usize;
+    let mut excluded = 0usize;
+    for snap in snaps.iter() {
+        for (id, v) in &snap.values {
+            if valid_series_value(*v) {
+                *per_station.entry(id.as_str()).or_insert(0) += 1;
+                valid_points += 1;
+            } else {
+                excluded += 1;
+            }
+        }
+    }
+    let first = snaps.first().map(|s| s.ts);
+    let last = snaps.last().map(|s| s.ts);
+    json!({
+        "snapshot_count": snaps.len(),
+        "max_snapshots": MAX_SNAPSHOTS,
+        "first_epoch": first, "last_epoch": last,
+        "first_time": first.map(epoch_to_iso_taipei),
+        "last_time": last.map(epoch_to_iso_taipei),
+        "stations_with_points": per_station.len(),
+        "stations_with_2plus_points": per_station.values().filter(|c| **c >= 2).count(),
+        "valid_points": valid_points,
+        "excluded_anomaly_points": excluded,
+    })
+}
+
+fn pct(part: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        ((part as f64 / total as f64) * 10000.0).round() / 100.0
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -615,6 +749,7 @@ fn enrich(
         "trend": trend,
         "trend_delta_m": delta,
         "trend_points": pts.len(),
+        "anomaly_count": s.anomaly_count,
     })
 }
 
@@ -951,6 +1086,313 @@ async fn trend(State(app): State<App>, Query(q): Query<TrendQ>) -> Response {
         "demo_series": demo_series,
         "note_zh": if pts.len() < 2 { "本機快照累積不足 2 點，demo_series 為示範序列，非歷史實測。" } else { "points 為本機累積快照，非官方歷史資料庫。" },
         "note_en": if pts.len() < 2 { "Fewer than 2 accumulated snapshots; demo_series is synthetic, not measured history." } else { "points are locally accumulated snapshots, not an official history archive." },
+    }))
+    .into_response()
+}
+
+
+// ---------- time series + indicators (v1.2.0) ----------
+
+#[derive(Deserialize)]
+struct TimeseriesQ {
+    station_id: Option<String>,
+    county: Option<String>,
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+const TS_SOURCE_ZH: &str = "本機累積快照：水利署 IoW 河川/區排水位即時測值於快取更新時記錄（最多 72 個快照）；非官方歷史資料庫，服務閒置期間不累積。無免金鑰官方歷史源，官方歷史判讀標 cannot_judge；異常值排除並計數，不內插、不假造。";
+const TS_SOURCE_EN: &str = "Locally accumulated snapshots of WRA IoW realtime river/drainage levels, recorded on cache refresh (max 72 snapshots); not an official history archive and nothing accumulates while idle. No key-free official history source is connected, so official-history judgement is cannot_judge; anomalous values are excluded and counted, never interpolated or fabricated.";
+
+async fn timeseries(State(app): State<App>, Query(q): Query<TimeseriesQ>) -> Response {
+    let sid = q.station_id.as_deref().unwrap_or("").trim().to_string();
+    let bundle = load_stations(&app).await.ok();
+    let stale = bundle.as_ref().map(|b| b.stale).unwrap_or(false);
+    if !sid.is_empty() {
+        if !valid_id(&sid) {
+            return err_json(StatusCode::BAD_REQUEST, "invalid station_id");
+        }
+        let station = bundle
+            .as_ref()
+            .and_then(|b| b.stations.iter().find(|s| s.station_id == sid));
+        let current = station.and_then(|s| parse_iso8601_epoch(&s.timestamp).zip(s.value_m));
+        let (pts, excluded) = series_points(&app, &sid, current);
+        let (trend, delta) = trend_of(&pts);
+        let ok = pts.len() >= 2;
+        return Json(json!({
+            "dataset": "river_water_level",
+            "station_id": sid,
+            "station_name": station.map(|s| s.name.clone()),
+            "county": station.map(|s| s.county.clone()),
+            "county_short": station.map(|s| s.county_short.clone()),
+            "town": station.map(|s| s.town.clone()),
+            "basin": station.map(|s| s.basin.clone()),
+            "found": station.is_some(),
+            "unit": "m",
+            "status": if ok { "ok" } else { "cannot_judge" },
+            "judgement": if ok { "local_snapshot_series" } else { "cannot_judge" },
+            "reason": if ok { "2plus_valid_snapshot_points" } else { "fewer_than_2_valid_snapshot_points" },
+            "points": pts.iter().map(|(ts, v)| json!({"epoch": ts, "time": epoch_to_iso_taipei(*ts), "value_m": v})).collect::<Vec<_>>(),
+            "point_count": pts.len(),
+            "excluded_anomaly_count": excluded,
+            "stats": series_stats(&pts),
+            "trend": trend,
+            "trend_delta_m": delta,
+            "source_zh": TS_SOURCE_ZH,
+            "source_en": TS_SOURCE_EN,
+            "official_history": {"status": "cannot_judge",
+                "note_zh": "未串接免金鑰官方歷史資料；本歷線僅為本機累積快照期間。",
+                "note_en": "No key-free official history is connected; this series covers only the locally accumulated snapshot period."},
+            "stale": stale,
+            "disclaimer_zh": DISCLAIMER_ZH,
+            "disclaimer_en": DISCLAIMER_EN,
+        }))
+        .into_response();
+    }
+    // Catalog: datasets + index of stations that have accumulated points.
+    let coverage = snapshot_coverage(&app);
+    let mut per_station: HashMap<String, (usize, i64, f64)> = HashMap::new();
+    {
+        let snaps = app.snapshots.lock().unwrap();
+        for snap in snaps.iter() {
+            for (id, v) in &snap.values {
+                if valid_series_value(*v) {
+                    let e = per_station.entry(id.clone()).or_insert((0, snap.ts, *v));
+                    e.0 += 1;
+                    if snap.ts >= e.1 {
+                        e.1 = snap.ts;
+                        e.2 = *v;
+                    }
+                }
+            }
+        }
+    }
+    let meta: HashMap<String, &Station> = bundle
+        .as_ref()
+        .map(|b| b.stations.iter().map(|s| (s.station_id.clone(), s)).collect())
+        .unwrap_or_default();
+    let county = q.county.as_deref().unwrap_or("").trim().to_string();
+    let kw = q.q.as_deref().unwrap_or("").trim().to_string();
+    let mut index: Vec<Value> = per_station
+        .iter()
+        .filter(|(id, _)| {
+            let st = meta.get(*id);
+            (county.is_empty()
+                || st.map(|s| s.county == county || s.county_short == county).unwrap_or(false))
+                && (kw.is_empty()
+                    || id.contains(&kw)
+                    || st.map(|s| s.name.contains(&kw) || s.town.contains(&kw) || s.basin.contains(&kw))
+                        .unwrap_or(false))
+        })
+        .map(|(id, (count, last_ts, last_v))| {
+            let st = meta.get(id);
+            json!({
+                "station_id": id,
+                "name": st.map(|s| s.name.clone()),
+                "county_short": st.map(|s| s.county_short.clone()),
+                "town": st.map(|s| s.town.clone()),
+                "basin": st.map(|s| s.basin.clone()),
+                "point_count": count,
+                "status": if *count >= 2 { "ok" } else { "cannot_judge" },
+                "last_epoch": last_ts,
+                "last_time": epoch_to_iso_taipei(*last_ts),
+                "latest_m": last_v,
+            })
+        })
+        .collect();
+    index.sort_by(|a, b| {
+        b["point_count"].as_u64().cmp(&a["point_count"].as_u64())
+            .then(a["station_id"].as_str().cmp(&b["station_id"].as_str()))
+    });
+    let total_index = index.len();
+    index.truncate(q.limit.unwrap_or(50).clamp(1, 500));
+    Json(json!({
+        "datasets": [
+            {"id": "river_water_level",
+             "name_zh": "河川/區排水位歷線（本機累積快照）",
+             "name_en": "River/drainage water-level series (locally accumulated snapshots)",
+             "unit": "m",
+             "status": if coverage["stations_with_2plus_points"].as_u64().unwrap_or(0) > 0 { "ok" } else { "cannot_judge" },
+             "coverage": coverage,
+             "query": "/api/timeseries?station_id=<id>",
+             "csv": "/api/timeseries.csv?station_id=<id>",
+             "source_zh": TS_SOURCE_ZH, "source_en": TS_SOURCE_EN},
+            {"id": "urban_flood_sensors",
+             "name_zh": "都市淹水感知器歷線",
+             "name_en": "Urban flood-sensor series",
+             "unit": "m", "status": "cannot_judge",
+             "reason": "requires_member_not_connected",
+             "note_zh": "IoW 都市淹水感知器需會員，未串接；無歷線，不假造。",
+             "note_en": "WRA IoW urban flood sensors require membership and are not connected; no series is fabricated."},
+            {"id": "ncdr_alerts",
+             "name_zh": "NCDR 警戒歷線",
+             "name_en": "NCDR alert series",
+             "unit": null, "status": "cannot_judge",
+             "reason": "latest_feed_only_no_history_archive",
+             "note_zh": "NCDR feed 僅提供即時警戒，無歷史封存串接。",
+             "note_en": "The NCDR feed provides current alerts only; no history archive is connected."},
+        ],
+        "series_index_total": total_index,
+        "series_index_returned": index.len(),
+        "series_index": index,
+        "upstream_available": bundle.is_some(),
+        "stale": stale,
+        "disclaimer_zh": DISCLAIMER_ZH,
+        "disclaimer_en": DISCLAIMER_EN,
+    }))
+    .into_response()
+}
+
+async fn timeseries_csv(State(app): State<App>, Query(q): Query<TimeseriesQ>) -> Response {
+    let sid = q.station_id.as_deref().unwrap_or("").trim().to_string();
+    if !valid_id(&sid) {
+        return err_json(StatusCode::BAD_REQUEST, "station_id required");
+    }
+    let bundle = load_stations(&app).await.ok();
+    let current = bundle.as_ref().and_then(|b| {
+        b.stations
+            .iter()
+            .find(|s| s.station_id == sid)
+            .and_then(|s| parse_iso8601_epoch(&s.timestamp).zip(s.value_m))
+    });
+    let (pts, _excluded) = series_points(&app, &sid, current);
+    let mut out = String::from("station_id,epoch,time_taipei,value_m,source\n");
+    for (ts, v) in &pts {
+        out.push_str(&format!(
+            "{},{},{},{},local_snapshot_iow_realtime\n",
+            csv_escape(&sid),
+            ts,
+            epoch_to_iso_taipei(*ts),
+            v
+        ));
+    }
+    csv_response("timeseries.csv", out)
+}
+
+async fn indicators(State(app): State<App>, Query(q): Query<StationQ>) -> Response {
+    let bundle = match load_stations(&app).await {
+        Ok(b) => b,
+        Err(e) => return err_json(StatusCode::BAD_GATEWAY, &format!("upstream fetch failed: {e}")),
+    };
+    let demo = demo_thresholds(&q);
+    let imap = imported_map(&app);
+    let filtered = filter_stations(&bundle.stations, &q);
+    let items: Vec<Value> = filtered.iter().map(|s| enrich(&app, s, &demo, &imap)).collect();
+    let total = items.len();
+    let count_by = |key: &str| -> HashMap<String, usize> {
+        let mut m = HashMap::new();
+        for v in &items {
+            *m.entry(v[key].as_str().unwrap_or("unknown").to_string()).or_insert(0usize) += 1;
+        }
+        m
+    };
+    let levels = count_by("level");
+    let bases = count_by("level_basis");
+    let reasons = count_by("level_reason");
+    let trends = count_by("trend");
+    let get = |m: &HashMap<String, usize>, k: &str| m.get(k).copied().unwrap_or(0);
+    let with_value = items.iter().filter(|v| !v["value_m"].is_null()).count();
+    let valid_value = items
+        .iter()
+        .filter(|v| v["value_m"].as_f64().map(valid_series_value).unwrap_or(false))
+        .count();
+    let fresh_1h = items.iter().filter(|v| v["fresh_1h"] == json!(true)).count();
+    let fresh_3h = items
+        .iter()
+        .filter(|v| v["age_secs"].as_i64().map(|a| a.abs() <= 3 * 3600).unwrap_or(false))
+        .count();
+    let no_timestamp = items.iter().filter(|v| v["timestamp"].is_null()).count();
+    let excluded_measurements: usize = filtered.iter().map(|s| s.anomaly_count).sum();
+    let stations_with_excluded = filtered.iter().filter(|s| s.anomaly_count > 0).count();
+    let suspect_current = items
+        .iter()
+        .filter(|v| {
+            v["value_m"].as_f64().map(|x| !valid_series_value(x)).unwrap_or(false)
+        })
+        .count();
+    let imported = get(&bases, "imported");
+    let mut classified: Vec<&Value> =
+        items.iter().filter(|v| v["level"] != "unknown").collect();
+    classified.sort_by(|a, b| {
+        b["ratio_to_warning"].as_f64().unwrap_or(-1.0)
+            .partial_cmp(&a["ratio_to_warning"].as_f64().unwrap_or(-1.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let highest_ratio = classified.first().map(|v| (*v).clone());
+    let highest_value = items
+        .iter()
+        .filter(|v| v["value_m"].as_f64().map(valid_series_value).unwrap_or(false))
+        .max_by(|a, b| {
+            a["value_m"].as_f64().unwrap_or(f64::NEG_INFINITY)
+                .partial_cmp(&b["value_m"].as_f64().unwrap_or(f64::NEG_INFINITY))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .cloned();
+    let mut rising: Vec<Value> = items
+        .iter()
+        .filter(|v| v["trend"] == "rising")
+        .cloned()
+        .collect();
+    rising.sort_by(|a, b| {
+        b["trend_delta_m"].as_f64().unwrap_or(0.0)
+            .partial_cmp(&a["trend_delta_m"].as_f64().unwrap_or(0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    rising.truncate(5);
+    let latest = items.iter().filter_map(|v| v["timestamp"].as_str()).max().unwrap_or("").to_string();
+    let coverage = snapshot_coverage(&app);
+    Json(json!({
+        "generated_epoch": now_epoch(),
+        "generated_time": epoch_to_iso_taipei(now_epoch()),
+        "source": "經濟部水利署水資源物聯網 IoW 河川/區排水位站 (iot.wra.gov.tw)",
+        "upstream_url": IOW_RIVER,
+        "filter": {"county": q.county, "q": q.q},
+        "total_stations": total,
+        "levels": {"normal": get(&levels,"normal"), "watch": get(&levels,"watch"),
+            "warning": get(&levels,"warning"), "danger": get(&levels,"danger"),
+            "unknown": get(&levels,"unknown")},
+        "level_basis": {"imported": imported, "demo": get(&bases,"demo"), "none": get(&bases,"none")},
+        "level_reasons": reasons,
+        "official_alert_judgement": if total > 0 && imported == total {
+            "imported_thresholds_only_not_official_publication"
+        } else { "cannot_judge" },
+        "official_note_zh": "無匯入官方警戒值覆蓋全體測站時，官方警戒判讀為 cannot_judge；demo 分級僅為示範，不得標示安全或冒充官方警戒。",
+        "official_note_en": "Unless imported authority thresholds cover every station, official alert judgement is cannot_judge; demo levels are illustrative only and must not be shown as safe or as official warnings.",
+        "imported_threshold_stations": imported,
+        "imported_threshold_coverage_pct": pct(imported, total),
+        "demo_thresholds": {"watch": demo.watch, "warning": demo.warning, "danger": demo.danger},
+        "completeness": {
+            "with_value": with_value, "with_value_pct": pct(with_value, total),
+            "valid_value": valid_value, "valid_value_pct": pct(valid_value, total),
+            "no_value": total - with_value, "no_timestamp": no_timestamp,
+        },
+        "freshness": {
+            "fresh_1h": fresh_1h, "fresh_1h_pct": pct(fresh_1h, total),
+            "fresh_3h": fresh_3h, "fresh_3h_pct": pct(fresh_3h, total),
+            "stale_over_3h": get(&reasons, "stale_over_3h"),
+            "latest_timestamp": if latest.is_empty() { Value::Null } else { json!(latest) },
+        },
+        "anomalies": {
+            "excluded_sentinel_or_extreme_measurements": excluded_measurements,
+            "stations_with_excluded_measurements": stations_with_excluded,
+            "suspect_current_values": suspect_current,
+            "excluded_snapshot_points": coverage["excluded_anomaly_points"],
+            "rule_zh": "sentinel（<=-999，如 -9999/-999998）、<= -10 m 或 >= 10000 m 排除並計數，不內插。",
+            "rule_en": "Sentinels (<=-999, e.g. -9999/-999998), values <= -10 m or >= 10000 m are excluded and counted, never interpolated.",
+        },
+        "highest_ratio_to_warning": highest_ratio,
+        "highest_value_station": highest_value,
+        "highest_value_judgement": "cannot_judge",
+        "highest_value_note_zh": "測值混相對水深與絕對高程基準，跨站最高值排名無法判讀（cannot_judge）；請以 highest_ratio_to_warning（已判讀站）為參考，且 demo 依據非官方。",
+        "highest_value_note_en": "Values mix relative-depth and absolute-elevation datums, so a cross-station highest-value ranking is cannot_judge; use highest_ratio_to_warning (classified stations) as reference only, and demo basis is not official.",
+        "trends": {"rising": get(&trends,"rising"), "falling": get(&trends,"falling"),
+            "stable": get(&trends,"stable"), "unknown": get(&trends,"unknown")},
+        "top_rising": rising,
+        "snapshot_coverage": coverage,
+        "stale": bundle.stale,
+        "cache_age_secs": bundle.cache_age_secs,
+        "disclaimer_zh": DISCLAIMER_ZH,
+        "disclaimer_en": DISCLAIMER_EN,
     }))
     .into_response()
 }
@@ -1684,6 +2126,10 @@ async fn main() {
         .route("/api/warning-stations", get(warning_stations))
         .route("/api/ncdr", get(ncdr))
         .route("/api/trend", get(trend))
+        .route("/api/timeseries", get(timeseries))
+        .route("/api/timeseries.csv", get(timeseries_csv))
+        .route("/api/export/timeseries.csv", get(timeseries_csv))
+        .route("/api/indicators", get(indicators))
         .route("/api/export/stations.csv", get(export_stations))
         .route("/api/export/warnings.csv", get(export_warnings))
         .route("/api/export/trend.csv", get(export_trend))
@@ -1816,6 +2262,47 @@ mod tests {
         assert_eq!(st.len(), 1);
         assert_eq!(st[0].value_m, Some(1.5));
         assert_eq!(st[0].county_short, "宜蘭縣");
+    }
+
+    #[test]
+    fn anomalous_values_unknown_not_normal() {
+        let t = Thresholds::default();
+        for v in [-9999.0, -999998.0, -51.88, -10.0] {
+            let (l, _, reason) = classify(Some(v), Some(0), None, &t);
+            assert_eq!(l, Level::Unknown, "{v}");
+            assert!(matches!(reason, "anomalous_value" | "no_valid_value"), "{v} {reason}");
+        }
+        assert!(!valid_series_value(-9999.0));
+        assert!(!valid_series_value(-51.88));
+        assert!(!valid_series_value(10000.0));
+        assert!(valid_series_value(-1.5));
+        assert!(valid_series_value(3177.9));
+    }
+
+    #[test]
+    fn series_stats_and_iso() {
+        let pts = vec![(0, 1.0), (3600, 2.0), (7200, 1.5)];
+        let st = series_stats(&pts);
+        assert_eq!(st["count"], 3);
+        assert_eq!(st["min_m"], 1.0);
+        assert_eq!(st["max_m"], 2.0);
+        assert_eq!(st["latest_m"], 1.5);
+        assert_eq!(st["span_secs"], 7200);
+        assert_eq!(epoch_to_iso_taipei(0), "1970-01-01T08:00:00+08:00");
+        assert_eq!(series_stats(&[])["count"], 0);
+        assert_eq!(pct(1, 4), 25.0);
+        assert_eq!(pct(1, 0), 0.0);
+    }
+
+    #[test]
+    fn parse_stations_counts_sentinel_anomalies() {
+        let body = r#"[{"StationId":"S1","Name":"x","CountyName":"宜蘭縣","Measurements":[
+            {"Name":"水位","Value":-9999,"SIUnit":"m","TimeStamp":"2026-12-27T10:00:00+08:00"},
+            {"Name":"水位(檢核後)","Value":-999998,"SIUnit":"m","TimeStamp":"2026-12-27T10:00:00+08:00"}
+        ]}]"#;
+        let st = parse_stations(body).unwrap();
+        assert_eq!(st[0].value_m, None);
+        assert_eq!(st[0].anomaly_count, 2);
     }
 
     #[test]

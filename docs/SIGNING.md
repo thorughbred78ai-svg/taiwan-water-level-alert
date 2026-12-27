@@ -2,7 +2,7 @@
 
 簽章方式 Method: cosign (Sigstore) 本機金鑰對 local key pair（keyless 需互動 OIDC，本批次採本機金鑰；私鑰不入 repo）
 公開金鑰 Public key: docs/cosign.pub
-狀態 Status: Release v1.0.0 之 taiwan-water-level-alert-linux-x86_64.sha256 已 cosign 簽章，附件 taiwan-water-level-alert-linux-x86_64.sha256.cosign.bundle / Signed, bundle attached
+狀態 Status: Release v1.2.0 之 SHA256SUMS 已 cosign 簽章，附件 SHA256SUMS.cosign.bundle（binary: taiwan-water-level-alert-linux-x86_64）/ Signed, bundle attached
 
 驗證 Verify:
 ```bash

@@ -55,6 +55,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8917`、前端內嵌、免金鑰），�
 - 地圖：MapLibre GL JS，OpenStreetMap／國土測繪中心 NLSC 電子地圖底圖，測站依等級著色（灰色＝無法判讀），點選詳情；座標缺失不硬放（`no_coordinates` 計數）
 - 篩選：縣市／等級／關鍵字（站名、鄉鎮、流域、站號）；示範門檻即時調整
 - 歷史趨勢：本機快照累積圖表（非官方歷史資料庫）；快照不足 2 點時提供標明示範的合成序列（虛線）
+- **時間序列歷線 + 指標儀表板（v1.2.0）**：`/api/timeseries` 目錄（資料集 + 有歷線測站索引）與單站查詢（`/api/timeseries?station_id=`、`/api/timeseries.csv?station_id=`），歷線為本機累積之 IoW 即時快照（標期間/點數/最小/最大/平均/最新），異常值（sentinel -9999/-999998、≤-10 m、≥10000 m）排除並計數、不內插；無免金鑰官方歷史源，官方歷史與點數不足者標 `cannot_judge`，不假造。`/api/indicators` 指標：警戒分級/判讀依據統計、資料完整度與新鮮度、異常值計數、最接近警戒門檻站、最高測值站（跨相對水深/絕對高程基準排名標 `cannot_judge`）、匯入警戒值覆蓋率與官方警戒判讀（未全覆蓋標 `cannot_judge`，demo 分級不標安全、不冒充官方警戒）。UI 有「歷線／指標儀表板」分頁切換。
 - 淹水感測：IoW 都市淹水感知器需會員未串接；提供 CSV/GeoJSON 匯入（個資欄位自動捨棄）與 6 站合成示範資料（明標示範），示範深度門檻注意 ≥0.1 m／警戒 ≥0.3 m／危險 ≥0.5 m，地圖同圖呈現
 - 訂閱規則示範：本機 CRUD（縣市/測站/最低等級/通知方式示範）與本機測試比對；**主服務未實際推播**（Telegram 推播見 telegram/ 獨立範例）
 - CSV 匯出：測站清單、警戒清單（注意以上）、單站趨勢
@@ -74,6 +75,9 @@ GET    /api/stations.geojson?county=&level=&q=&limit=5000
 GET    /api/warning-stations?county=&limit=500
 GET    /api/ncdr?q=&limit=100
 GET    /api/trend?station_id=
+GET    /api/timeseries                 # 目錄；?station_id= 單站歷線
+GET    /api/timeseries.csv?station_id= # 歷線 CSV（別名 /api/export/timeseries.csv）
+GET    /api/indicators?county=&q=&watch=&warning=&danger=
 GET    /api/export/stations.csv | /api/export/warnings.csv | /api/export/trend.csv?station_id=
 GET|POST|DELETE /api/thresholds        # 匯入官方警戒值 CSV（寫入）
 GET|POST|DELETE /api/flood-sensors     # 淹水感測匯入/示範（寫入）
@@ -127,7 +131,7 @@ curl http://127.0.0.1:8917/api/health
 - 非官方警戒發布；示範門檻與淹水深度門檻均需主管機關核定，無法判讀不代表安全
 - IoW 上游無警戒水位欄位、測值基準混雜（相對水深/絕對高程）；高程型測站需匯入官方警戒值才能判讀
 - 都市淹水感知器需 IoW 會員，未串接；匯入/示範淹水資料非即時感測值
-- 趨勢為本機快照累積，非官方歷史資料庫；服務閒置停止期間不累積
+- 趨勢與歷線為本機快照累積，非官方歷史資料庫；服務閒置停止期間不累積，官方歷史判讀 `cannot_judge`
 - 主服務訂閱規則僅示範、未接推播通道；推播見 telegram/ 獨立範例（需自備 Bot token 與白名單）
 - 上游更新頻率與可用性由原機關決定；部分測站無即時測值
 - 資料著作權歸原提供機關所有
@@ -181,6 +185,7 @@ Upstream responses are cached for 10 minutes; on fetch failure the stale cache i
 - Map: MapLibre GL JS with OpenStreetMap / NLSC e-Map basemaps, stations colored by level (gray = Unknown), click for details; stations without coordinates are not placed (`no_coordinates` count)
 - Filters: county / level / keyword (name, town, basin, station ID); adjustable demo thresholds
 - Trend chart: locally accumulated snapshots (not an official history archive); with fewer than 2 snapshots a clearly flagged synthetic demo series is drawn dashed
+- **Time-series history + indicator dashboard (v1.2.0)**: `/api/timeseries` catalog (datasets plus an index of stations with accumulated history) and per-station query (`/api/timeseries?station_id=`, `/api/timeseries.csv?station_id=`). The series is locally accumulated WRA IoW realtime snapshots with period/point count/min/max/mean/latest; anomalous values (sentinels -9999/-999998, <= -10 m, >= 10000 m) are excluded and counted, never interpolated. No key-free official history source is connected, so official history and stations with too few points are `cannot_judge`, never fabricated. `/api/indicators` reports alert-level and classification-basis counts, data completeness and freshness, anomaly counts, the station closest to the warning threshold, the highest-reading station (cross-datum ranking is `cannot_judge`), imported-threshold coverage, and official alert judgement (`cannot_judge` unless imported thresholds cover every station; demo levels are never shown as safe or as official warnings). The UI has History / Indicators tabs.
 - Flood sensors: IoW urban flood sensors require membership and are not connected; CSV/GeoJSON import (personal-data columns dropped) plus 6 synthetic demo sensors (flagged as demo), demo depth thresholds Watch >= 0.1 m / Warning >= 0.3 m / Danger >= 0.5 m, shown on the same map
 - Demo subscription rules: local CRUD (county / station / minimum level / demo channel) with local test matching; **no push from the main service** (see the standalone telegram/ example)
 - CSV export: station list, warning list (Watch and above), single-station trend
@@ -200,6 +205,9 @@ GET    /api/stations.geojson?county=&level=&q=&limit=5000
 GET    /api/warning-stations?county=&limit=500
 GET    /api/ncdr?q=&limit=100
 GET    /api/trend?station_id=
+GET    /api/timeseries                 # catalog; ?station_id= per-station history
+GET    /api/timeseries.csv?station_id= # history CSV (alias /api/export/timeseries.csv)
+GET    /api/indicators?county=&q=&watch=&warning=&danger=
 GET    /api/export/stations.csv | /api/export/warnings.csv | /api/export/trend.csv?station_id=
 GET|POST|DELETE /api/thresholds        # import official alert levels CSV (write)
 GET|POST|DELETE /api/flood-sensors     # flood-sensor import/demo (write)
@@ -253,7 +261,7 @@ The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (featu
 - Not an official warning service; demo thresholds and flood-depth thresholds require authority approval, and Unknown does not mean safe
 - IoW upstream has no alert-threshold fields and mixes datums (relative depth / absolute elevation); elevation stations need imported official thresholds to be classified
 - Urban flood sensors require IoW membership and are not connected; imported/demo flood data are not live sensor values
-- Trends are locally accumulated snapshots, not an official history archive; nothing accumulates while the service is idle-stopped
+- Trends and history series are locally accumulated snapshots, not an official history archive; nothing accumulates while idle-stopped and official-history judgement is `cannot_judge`
 - Main-service subscription rules are a demo with no push channel; see the standalone telegram/ example (bring your own bot token and whitelist)
 - Upstream update frequency and availability are decided by the providing agencies; some stations have no realtime value
 - Data copyright belongs to the providing agencies

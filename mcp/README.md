@@ -20,6 +20,8 @@
 | `taiwan_water_level_alert_get_api_warning_stations` | GET `/api/warning-stations` | 警戒清單 | 否 |
 | `taiwan_water_level_alert_get_api_ncdr` | GET `/api/ncdr` | NCDR 警戒 | 否 |
 | `taiwan_water_level_alert_get_api_trend` | GET `/api/trend` | 單站趨勢 | 否 |
+| `taiwan_water_level_alert_get_api_timeseries` | GET `/api/timeseries` | 歷線目錄/單站歷線（不足 2 點 cannot_judge） | 否 |
+| `taiwan_water_level_alert_get_api_indicators` | GET `/api/indicators` | 指標儀表板（官方判讀 cannot_judge 時不得講成安全） | 否 |
 | `taiwan_water_level_alert_post_api_classify` | POST `/api/classify` | 單值分級示範（無持久化） | 否 |
 | `taiwan_water_level_alert_post_api_thresholds` | POST `/api/thresholds` | 匯入警戒值 | **是，需使用者確認** |
 | `taiwan_water_level_alert_post_api_flood_sensors` | POST `/api/flood-sensors` | 淹水感測匯入/示範 | **是，需使用者確認** |

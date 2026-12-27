@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>台灣水位警戒/淹水感測整合平台</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
@@ -35,7 +36,8 @@ tr.clickable{cursor:pointer}tr.clickable:hover{background:#eef5f9}
 .small{font-size:12px;color:var(--muted)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
 .scroll{max-height:420px;overflow:auto}
-canvas#trend{width:100%;height:220px;border:1px solid var(--line);border-radius:10px;background:#fbfdff}
+canvas#trend,canvas#ts-chart{width:100%;height:220px;border:1px solid var(--line);border-radius:10px;background:#fbfdff}
+.tab-btn.on{background:var(--accent);color:#fff;font-weight:700}
 footer{color:var(--muted);font-size:12px;padding:10px 20px 30px;max-width:1280px;margin:0 auto}
 </style>
 </head>
@@ -110,6 +112,30 @@ footer{color:var(--muted);font-size:12px;padding:10px 20px 30px;max-width:1280px
     <div class="small" id="trend-note"></div>
     <canvas id="trend" width="1100" height="220"></canvas>
     <div class="row" style="margin-top:8px"><a class="btn" id="exp-trend" href="#" data-i18n="exportTrend"></a></div>
+  </section>
+
+  <section class="panel" id="analytics-panel">
+    <h2 data-i18n="analyticsTitle"></h2>
+    <div class="row" role="tablist" style="margin-bottom:10px">
+      <button class="ghost tab-btn on" id="tab-ts" type="button" data-i18n="tabTimeseries"></button>
+      <button class="ghost tab-btn" id="tab-ind" type="button" data-i18n="tabIndicators"></button>
+    </div>
+    <div id="panel-timeseries">
+      <div class="row" style="margin-bottom:8px">
+        <label><span data-i18n="tsCatalog"></span> <select id="ts-index" style="max-width:340px"></select></label>
+        <label><span data-i18n="stationId"></span> <input id="ts-station" type="text"></label>
+        <button class="act" id="ts-load" type="button" data-i18n="tsLoad"></button>
+        <a class="btn" id="ts-csv" href="#" data-i18n="tsCsv"></a>
+      </div>
+      <div class="small" id="ts-note"></div>
+      <canvas id="ts-chart" width="1100" height="220"></canvas>
+      <div class="small" id="ts-stats"></div>
+    </div>
+    <div id="panel-indicators" hidden>
+      <div class="cards" id="ind-cards"></div>
+      <div class="small" id="ind-note"></div>
+      <div class="scroll"><table><tbody id="ind-body"></tbody></table></div>
+    </div>
   </section>
 
   <div class="grid2">
@@ -910,7 +936,17 @@ kTotal:"測站總數",kFresh:"1 小時內新鮮測值",kLatest:"最新測值時�
 rising:"上升",falling:"下降",stable:"持平",trendUnknown:"趨勢未知",
 basisDemo:"示範門檻",basisImported:"匯入警戒值",basisNone:"無法判讀",
 mapNote:"座標缺失測站不顯示於地圖。灰色＝無法判讀（非安全）。",shown:"顯示",stationsUnit:"站",
-loading:"載入中…",failed:"載入失敗",matched:"符合",notPushed:"未推播（本機測試）",importedN:"已匯入",droppedPii:"捨棄個資欄位"},
+loading:"載入中…",failed:"載入失敗",matched:"符合",notPushed:"未推播（本機測試）",importedN:"已匯入",droppedPii:"捨棄個資欄位",
+analyticsTitle:"時間序列歷線與指標儀表板",tabTimeseries:"歷線",tabIndicators:"指標儀表板",
+tsCatalog:"有歷線測站",tsLoad:"載入歷線",tsCsv:"匯出歷線 CSV",
+tsNoteOk:"本機累積快照歷線（非官方歷史資料庫）；異常值已排除並計數，不內插。",
+tsCannot:"無法判讀（cannot_judge）：有效快照點不足 2 點，不假造歷線、不代表安全。",
+tsMin:"最小",tsMax:"最大",tsMean:"平均",tsLatest:"最新",tsPeriod:"期間",tsExcluded:"排除異常點",
+indCompleteness:"資料完整度",indFresh:"1 小時新鮮率",indAnomaly:"排除異常測值",indSuspect:"可疑現值",
+indHighestRatio:"最接近警戒門檻站",indHighestValue:"最高測值站（跨基準無法判讀）",
+indOfficial:"官方警戒判讀",indCoverage:"匯入警戒值覆蓋率",indSnapshot:"快照累積",
+indLevels:"警戒分級統計",indBasis:"判讀依據統計",indTrends:"趨勢統計",
+indNote:"官方警戒判讀 cannot_judge 時，demo 分級僅為示範，不得標示安全或冒充官方警戒；跨基準最高值排名無法判讀。"},
 en:{title:"Taiwan Water-Level Alert & Flood-Sensor Platform",subtitle:"WRA IoW river/drainage levels, NCDR alerts, flood-sensor import (Creator: HHHuang, MIT)",
 disclaimer:"Not an official warning: demo thresholds require authority approval. Elevation-datum stations without imported thresholds are marked Unknown, which does not mean safe. Follow official announcements; call 119 in an emergency.",
 thresholdTitle:"Alert thresholds (demo, adjustable)",watch:"Watch",warning:"Warning",danger:"Danger",normal:"Normal",unknown:"Unknown",apply:"Apply",
@@ -936,7 +972,17 @@ kTotal:"Total stations",kFresh:"Fresh within 1 hour",kLatest:"Latest measurement
 rising:"Rising",falling:"Falling",stable:"Stable",trendUnknown:"Trend unknown",
 basisDemo:"Demo threshold",basisImported:"Imported threshold",basisNone:"Unknown",
 mapNote:"Stations without coordinates are not placed on the map. Gray = Unknown (not safe).",shown:"Showing",stationsUnit:"stations",
-loading:"Loading...",failed:"Failed to load",matched:"matched",notPushed:"not pushed (local test)",importedN:"Imported",droppedPii:"personal-data columns dropped"}
+loading:"Loading...",failed:"Failed to load",matched:"matched",notPushed:"not pushed (local test)",importedN:"Imported",droppedPii:"personal-data columns dropped",
+analyticsTitle:"Time-series history and indicator dashboard",tabTimeseries:"History",tabIndicators:"Indicators",
+tsCatalog:"Stations with history",tsLoad:"Load history",tsCsv:"Export history CSV",
+tsNoteOk:"Locally accumulated snapshot series (not an official history archive); anomalous values excluded and counted, never interpolated.",
+tsCannot:"Cannot judge (cannot_judge): fewer than 2 valid snapshot points; no series is fabricated and this does not mean safe.",
+tsMin:"Min",tsMax:"Max",tsMean:"Mean",tsLatest:"Latest",tsPeriod:"Period",tsExcluded:"Excluded anomalies",
+indCompleteness:"Data completeness",indFresh:"Fresh within 1 hour",indAnomaly:"Excluded anomalous readings",indSuspect:"Suspect current values",
+indHighestRatio:"Closest to warning threshold",indHighestValue:"Highest reading (cross-datum cannot judge)",
+indOfficial:"Official alert judgement",indCoverage:"Imported-threshold coverage",indSnapshot:"Accumulated snapshots",
+indLevels:"Alert-level counts",indBasis:"Classification-basis counts",indTrends:"Trend counts",
+indNote:"When official alert judgement is cannot_judge, demo levels are illustrative only and must not be shown as safe or as official warnings; cross-datum highest-value ranking cannot be judged."}
 };
 const COUNTY_EN={"臺北市":"Taipei City","新北市":"New Taipei City","桃園市":"Taoyuan City","臺中市":"Taichung City","臺南市":"Tainan City","高雄市":"Kaohsiung City","基隆市":"Keelung City","新竹市":"Hsinchu City","嘉義市":"Chiayi City","新竹縣":"Hsinchu County","苗栗縣":"Miaoli County","彰化縣":"Changhua County","南投縣":"Nantou County","雲林縣":"Yunlin County","嘉義縣":"Chiayi County","屏東縣":"Pingtung County","宜蘭縣":"Yilan County","花蓮縣":"Hualien County","臺東縣":"Taitung County","澎湖縣":"Penghu County","金門縣":"Kinmen County","連江縣":"Lienchiang County"};
 let lang=localStorage.getItem("taiwan-water-level-alert-lang")||"zh";
@@ -947,7 +993,7 @@ const badge=l=>`<span class="badge" style="background:${COLORS[l]||COLORS.unknow
 const countyLabel=c=>lang==="en"?(COUNTY_EN[c]||c):c;
 const trendLabel=v=>t(v==="rising"?"rising":v==="falling"?"falling":v==="stable"?"stable":"trendUnknown");
 const basisLabel=b=>t(b==="demo"?"basisDemo":b==="imported"?"basisImported":"basisNone");
-let map,baseLayer,stationLayer,floodLayer,selectedStation="",lastDashboard=null,lastStations=[],lastFlood=[],lastNcdr=[],lastSubs=[],lastSources=null;
+let map,baseLayer,stationLayer,floodLayer,selectedStation="",lastDashboard=null,lastStations=[],lastFlood=[],lastNcdr=[],lastSubs=[],lastSources=null,lastIndicators=null,lastTimeseries=null,lastTsCatalog=null,analyticsTab="ts";
 
 function thresholds(){return{watch:document.getElementById("th-watch").value,warning:document.getElementById("th-warning").value,danger:document.getElementById("th-danger").value}}
 function filterParams(extra={}){const p=new URLSearchParams({...thresholds(),...extra});
@@ -979,7 +1025,7 @@ function applyLang(){
   if(selectedStation)selectStation(selectedStation);
   loadThresholdStatus().catch(()=>{});
 }
-function renderAll(){renderKpis();renderTop();renderCounties();renderStations();renderFlood();renderNcdr();renderSubs();renderSources();updateExportLinks()}
+function renderAll(){renderKpis();renderTop();renderCounties();renderStations();renderFlood();renderNcdr();renderSubs();renderSources();renderAnalytics();updateExportLinks()}
 function updateExportLinks(){
   document.getElementById("exp-stations").href="/api/export/stations.csv?"+filterParams();
   document.getElementById("exp-warnings").href="/api/export/warnings.csv?"+filterParams();
@@ -1029,6 +1075,72 @@ function renderSubs(){const el=document.getElementById("sub-body");
 function renderSources(){const el=document.getElementById("sources");if(!lastSources){el.textContent=t("loading");return}
   el.innerHTML=lastSources.sources.map(s=>`<div><strong>${esc(lang==="zh"?s.name_zh:s.name_en)}</strong> · ${esc(s.status)} · ${s.count} · ${esc(s.latest_timestamp||"")} · ${esc(lang==="zh"?(s.note_zh||""):(s.note_en||""))}</div>`).join("")}
 
+function showAnalyticsTab(tab){
+  analyticsTab=tab;
+  document.getElementById("panel-timeseries").hidden=tab!=="ts";
+  document.getElementById("panel-indicators").hidden=tab!=="ind";
+  document.getElementById("tab-ts").classList.toggle("on",tab==="ts");
+  document.getElementById("tab-ind").classList.toggle("on",tab==="ind");
+}
+function renderAnalytics(){
+  const sel=document.getElementById("ts-index");
+  if(lastTsCatalog){
+    const cur=sel.value;
+    sel.innerHTML=lastTsCatalog.series_index.map(v=>`<option value="${esc(v.station_id)}">${esc(v.name||v.station_id)} · ${v.point_count} ${esc(t("points"))}</option>`).join("");
+    if(cur)sel.value=cur;
+  }
+  if(lastTimeseries)renderTimeseries();
+  renderIndicators();
+}
+function renderTimeseries(){
+  const d=lastTimeseries;if(!d)return;
+  document.getElementById("ts-station").value=d.station_id;
+  document.getElementById("ts-csv").href="/api/timeseries.csv?station_id="+encodeURIComponent(d.station_id);
+  document.getElementById("ts-note").textContent=
+    `${d.station_name||d.station_id} · ${d.point_count} ${t("points")} · ${t("trend")}: ${trendLabel(d.trend)} · ${d.status==="ok"?t("tsNoteOk"):t("tsCannot")}`;
+  const st=d.stats||{};
+  const fmt=v=>v==null?"-":Number(v).toFixed(3);
+  document.getElementById("ts-stats").textContent=
+    `${t("tsMin")} ${fmt(st.min_m)} m · ${t("tsMax")} ${fmt(st.max_m)} m · ${t("tsMean")} ${fmt(st.mean_m)} m · ${t("tsLatest")} ${fmt(st.latest_m)} m · ${t("tsPeriod")} ${(st.first_time||"-").replace("T"," ").slice(0,16)} ~ ${(st.last_time||"-").replace("T"," ").slice(0,16)} · ${t("tsExcluded")} ${d.excluded_anomaly_count}`;
+  drawTrend(d.points,false,"ts-chart");
+}
+async function loadTimeseries(id){
+  if(!id)return;
+  lastTimeseries=await getJSON("/api/timeseries?station_id="+encodeURIComponent(id));
+  renderTimeseries();
+}
+function renderIndicators(){
+  const cards=document.getElementById("ind-cards"),body=document.getElementById("ind-body");
+  if(!lastIndicators){cards.innerHTML=`<div class="card">${esc(t("loading"))}</div>`;body.innerHTML="";return}
+  const d=lastIndicators;
+  const card=(label,n)=>`<div class="card"><div class="n" style="font-size:20px">${esc(n)}</div><div class="l">${esc(label)}</div></div>`;
+  const hr=d.highest_ratio_to_warning,hv=d.highest_value_station;
+  cards.innerHTML=
+    card(t("indCompleteness"),d.completeness.with_value_pct+"% ("+d.completeness.with_value+"/"+d.total_stations+")")
+    +card(t("indFresh"),d.freshness.fresh_1h_pct+"% ("+d.freshness.fresh_1h+")")
+    +card(t("indAnomaly"),d.anomalies.excluded_sentinel_or_extreme_measurements)
+    +card(t("indSuspect"),d.anomalies.suspect_current_values)
+    +card(t("indOfficial"),d.official_alert_judgement)
+    +card(t("indCoverage"),d.imported_threshold_coverage_pct+"%")
+    +card(t("indSnapshot"),d.snapshot_coverage.snapshot_count+" / "+d.snapshot_coverage.stations_with_2plus_points+" "+t("stationsUnit"))
+    +card(t("indHighestRatio"),hr?`${hr.name} ${hr.ratio_to_warning==null?"-":(hr.ratio_to_warning*100).toFixed(0)+"%"}`:"-")
+    +card(t("indHighestValue"),hv?`${hv.name} ${Number(hv.value_m).toFixed(3)} m`:"-");
+  document.getElementById("ind-note").textContent=t("indNote");
+  const row=(label,pairs)=>`<tr><td><strong>${esc(label)}</strong></td><td>${pairs.map(([k,v])=>esc(t(k))+": "+v).join(" · ")}</td></tr>`;
+  body.innerHTML=row(t("indLevels"),[["normal",d.levels.normal],["watch",d.levels.watch],["warning",d.levels.warning],["danger",d.levels.danger],["unknown",d.levels.unknown]])
+    +row(t("indBasis"),[["basisImported",d.level_basis.imported],["basisDemo",d.level_basis.demo],["basisNone",d.level_basis.none]])
+    +row(t("indTrends"),[["rising",d.trends.rising],["falling",d.trends.falling],["stable",d.trends.stable],["trendUnknown",d.trends.unknown]]);
+}
+async function loadAnalytics(){
+  const th=new URLSearchParams(thresholds());
+  lastIndicators=await getJSON("/api/indicators?"+th);
+  lastTsCatalog=await getJSON("/api/timeseries?limit=50");
+  renderAnalytics();
+  if(!lastTimeseries&&lastTsCatalog.series_index.length){
+    const first=lastTsCatalog.series_index.find(v=>v.status==="ok")||lastTsCatalog.series_index[0];
+    await loadTimeseries(first.station_id);
+  }
+}
 function initMap(){
   map=L.map("map",{preferCanvas:true}).setView([23.8,121.0],8);
   setBase("osm");stationLayer=L.layerGroup().addTo(map);floodLayer=L.layerGroup().addTo(map);
@@ -1064,10 +1176,11 @@ async function selectStation(id){
     document.getElementById("trend-note").textContent=
       `${d.station_name||id} · ${pts.length} ${t("points")} · ${t("trend")}: ${trendLabel(d.trend)} · ${d.demo?t("trendDemo"):t("trendSnap")}`;
     drawTrend(pts,d.demo);
+    loadTimeseries(id).catch(()=>{});
   }catch(e){document.getElementById("trend-note").textContent=t("failed")+": "+e.message}
 }
-function drawTrend(pts,demo){
-  const cv=document.getElementById("trend"),ctx=cv.getContext("2d");
+function drawTrend(pts,demo,cvId){
+  const cv=document.getElementById(cvId||"trend"),ctx=cv.getContext("2d");
   ctx.clearRect(0,0,cv.width,cv.height);if(!pts.length)return;
   const vals=pts.map(p=>p.value_m),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*0.15||0.1;
   const X=i=>40+i*(cv.width-60)/Math.max(1,pts.length-1);
@@ -1086,7 +1199,7 @@ async function loadMain(){
   fc.value=cur;
   const st=await getJSON("/api/stations?"+filterParams({limit:200}));
   lastStations=st.stations;
-  renderAll();await loadMap();
+  renderAll();await loadMap();await loadAnalytics().catch(()=>{});
 }
 async function loadFlood(){const d=await getJSON("/api/flood-sensors");lastFlood=d.sensors;renderFlood()}
 async function loadNcdr(){const d=await getJSON("/api/ncdr?limit=50");lastNcdr=d.alerts;renderNcdr()}
@@ -1116,6 +1229,10 @@ document.getElementById("sub-test").onclick=async()=>{
   const d=await sendJSON("/api/subscriptions/test?"+new URLSearchParams(thresholds()),"POST",{});
   document.getElementById("sub-result").textContent=d.results.map(r=>`${r.subscription_id}: ${t("matched")} ${r.matched_count}, ${t("notPushed")}`).join(" · ")};
 
+document.getElementById("tab-ts").onclick=()=>showAnalyticsTab("ts");
+document.getElementById("tab-ind").onclick=()=>showAnalyticsTab("ind");
+document.getElementById("ts-load").onclick=()=>loadTimeseries(document.getElementById("ts-station").value.trim()).catch(e=>alert(e.message));
+document.getElementById("ts-index").onchange=e=>{document.getElementById("ts-station").value=e.target.value;loadTimeseries(e.target.value).catch(()=>{})};
 initMap();applyLang();
 document.getElementById("trend-note").textContent=t("trendPick");
 loadMain().then(()=>{if(lastStations.length)selectStation(lastStations[0].station_id)}).catch(e=>{

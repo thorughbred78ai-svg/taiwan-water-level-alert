@@ -33,7 +33,8 @@ watch=1.5&warning=2.5&danger=3.5
 
 - `level`: `normal|watch|warning|danger|unknown`（邊界值歸入較高等級）
 - `level_basis`: `imported`（匯入警戒值）｜`demo`（示範門檻，僅測值 ≤5 m）｜`none`（無法判讀）
-- `level_reason`: `imported_threshold|demo_threshold_relative_depth|elevation_datum_no_official_threshold|no_valid_value|stale_over_3h|no_timestamp|invalid_imported_threshold`
+- `level_reason`: `imported_threshold|demo_threshold_relative_depth|elevation_datum_no_official_threshold|no_valid_value|anomalous_value|stale_over_3h|no_timestamp|invalid_imported_threshold`（`anomalous_value`：≤-10 m 的 sentinel/可疑負值，標 unknown 不標正常）
+- 測站物件另含 `anomaly_count`（該站被排除的 sentinel/極端主測值數）
 - `trend`: `rising|falling|stable|unknown`（變化門檻 0.05 m）
 
 ## 端點 / Endpoints
@@ -49,6 +50,9 @@ watch=1.5&warning=2.5&danger=3.5
 | GET | `/api/warning-stations` | 警戒清單（注意以上） | `county,q,limit`,門檻參數 | `{total,returned,stations[],demo_thresholds,stale}` |
 | GET | `/api/ncdr` | NCDR 即時防災警戒 | `q,limit(1..1000,預設100)` | `{total,returned,stale,cache_age_secs,alerts[{id,title,agency,updated,status,msg_type,effective,expires,link}]}` |
 | GET | `/api/trend` | 單站趨勢（本機快照累積） | `station_id`（必填） | `{station_id,station_name,found,points[{epoch,value_m}],point_count,trend,trend_delta_m,demo,demo_series,note_zh,note_en}`；快照 <2 點時 `demo=true` 且 `demo_series` 為合成示範 |
+| GET | `/api/timeseries` | 歷線目錄或單站歷線（本機累積 IoW 快照；異常 sentinel/極端值排除計數、不內插；無免金鑰官方歷史源） | 無 `station_id`：`county,q,limit(1..500,預設50)`；有：`station_id` | 目錄 `{datasets[{id,name_zh,name_en,unit,status,coverage}],series_index_total,series_index[{station_id,name,point_count,status,last_time,latest_m}]}`；單站 `{station_id,found,status:ok\|cannot_judge,points[{epoch,time,value_m}],point_count,excluded_anomaly_count,stats{count,min_m,max_m,mean_m,latest_m,first_time,last_time,span_secs},trend,official_history{status:cannot_judge},source_zh,source_en}`；有效點 <2 回 `cannot_judge`，不給合成序列 |
+| GET | `/api/timeseries.csv` | 單站歷線 CSV（別名 `/api/export/timeseries.csv`） | `station_id`（必填） | CSV `station_id,epoch,time_taipei,value_m,source`（僅有效點） |
+| GET | `/api/indicators` | 指標儀表板 | `county,q`,門檻參數 | `{total_stations,levels,level_basis,level_reasons,official_alert_judgement,imported_threshold_coverage_pct,completeness{with_value_pct,valid_value_pct,no_timestamp},freshness{fresh_1h_pct,fresh_3h_pct,stale_over_3h,latest_timestamp},anomalies{excluded_sentinel_or_extreme_measurements,suspect_current_values,excluded_snapshot_points},highest_ratio_to_warning,highest_value_station,highest_value_judgement:cannot_judge,trends,top_rising,snapshot_coverage}`；官方判讀未全覆蓋匯入門檻時 `cannot_judge`，demo 不標安全 |
 | GET | `/api/export/stations.csv` | 測站 CSV 匯出 | `county,q,level`,門檻參數 | `text/csv` 附件 |
 | GET | `/api/export/warnings.csv` | 警戒清單 CSV 匯出 | `county,q`,門檻參數 | `text/csv` 附件 |
 | GET | `/api/export/trend.csv` | 趨勢 CSV 匯出 | `station_id`（必填） | `text/csv` 附件 |
@@ -79,6 +83,8 @@ curl 'http://127.0.0.1:8917/api/dashboard'
 curl -G http://127.0.0.1:8917/api/stations --data-urlencode 'county=桃園市' -d 'level=warning' -d 'limit=20'
 curl 'http://127.0.0.1:8917/api/warning-stations?limit=10'
 curl 'http://127.0.0.1:8917/api/ncdr?limit=10'
+curl 'http://127.0.0.1:8917/api/timeseries?limit=10'
+curl 'http://127.0.0.1:8917/api/indicators'
 curl -X POST http://127.0.0.1:8917/api/classify -H 'content-type: application/json' -d '{"value_m":2.6}'
 # 寫入端點（需使用者確認後才調用）：
 curl -X POST http://127.0.0.1:8917/api/flood-sensors -H 'content-type: application/json' -d '{"demo":true}'

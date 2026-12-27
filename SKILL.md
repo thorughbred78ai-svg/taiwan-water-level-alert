@@ -42,6 +42,9 @@ curl http://127.0.0.1:8917/api/health   # 先確認服務已啟動
 | GET | `/api/warning-stations` | 警戒清單（注意以上） | `county,q,limit`,門檻參數 | JSON stations[] |
 | GET | `/api/ncdr` | NCDR 即時防災警戒 | `q,limit` | JSON alerts[] |
 | GET | `/api/trend` | 單站趨勢（本機快照；不足時示範序列） | `station_id` | JSON points/demo_series/trend |
+| GET | `/api/timeseries` | 歷線目錄（資料集+有歷線測站索引）；加 `station_id` 查單站歷線（本機累積快照，異常排除計數，不足 2 點 `cannot_judge`） | `station_id,county,q,limit` | JSON datasets/series_index 或 points/stats/status |
+| GET | `/api/timeseries.csv` | 單站歷線 CSV（別名 `/api/export/timeseries.csv`） | `station_id` | CSV |
+| GET | `/api/indicators` | 指標儀表板（分級/依據統計、完整度/新鮮度、異常計數、最接近警戒站、最高測值站跨基準 `cannot_judge`、官方判讀） | `county,q`,門檻參數 | JSON levels/completeness/freshness/anomalies/official_alert_judgement |
 | GET | `/api/export/stations.csv` | 測站 CSV | `county,q,level`,門檻參數 | CSV |
 | GET | `/api/export/warnings.csv` | 警戒清單 CSV | `county,q`,門檻參數 | CSV |
 | GET | `/api/export/trend.csv` | 趨勢 CSV | `station_id` | CSV |
@@ -59,6 +62,8 @@ curl http://127.0.0.1:8917/api/health
 curl 'http://127.0.0.1:8917/api/dashboard'
 curl -G http://127.0.0.1:8917/api/stations --data-urlencode 'county=桃園市' -d 'level=warning'
 curl 'http://127.0.0.1:8917/api/warning-stations?limit=10'
+curl 'http://127.0.0.1:8917/api/timeseries?limit=10'
+curl 'http://127.0.0.1:8917/api/indicators'
 curl -X POST http://127.0.0.1:8917/api/classify -H 'content-type: application/json' -d '{"value_m":35.4}'
 # 上例回 unknown（高程基準、無匯入警戒值），不得解讀為安全或危險。
 ```
@@ -75,7 +80,7 @@ curl -X POST http://127.0.0.1:8917/api/classify -H 'content-type: application/js
 - 非官方警戒發布；示範門檻需主管機關核定，`unknown` 不代表安全，緊急狀況撥打 119。
 - IoW 上游無警戒水位欄位、測值基準混雜（相對水深/絕對高程）。
 - 都市淹水感知器需 IoW 會員，未串接；匯入/示範淹水資料非即時感測值。
-- 趨勢為本機快照累積，非官方歷史資料庫；`demo_series` 為合成示範。
+- 趨勢與歷線為本機快照累積，非官方歷史資料庫；`demo_series` 為合成示範，`/api/timeseries` 不足 2 點回 `cannot_judge` 且不給合成序列。指標的官方警戒判讀未全覆蓋匯入門檻時為 `cannot_judge`，demo 分級不得講成安全/官方警戒。
 - 訂閱規則僅示範，未接 Telegram/簡訊，`pushed` 永遠為 false。
 - 上游快取 10 分鐘，失敗回舊快取標 `stale`；勿把舊值講成即時。
 

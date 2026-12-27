@@ -75,6 +75,29 @@ def fmt_dashboard(d):
     return "\n".join(lines)
 
 
+def fmt_indicators(d):
+    lv = d.get("levels", {})
+    comp = d.get("completeness", {})
+    fresh = d.get("freshness", {})
+    anom = d.get("anomalies", {})
+    lines = [
+        "📊 水位指標儀表板",
+        f"測站 {d.get('total_stations')}｜完整度 {comp.get('with_value_pct')}%"
+        f"｜1 小時新鮮 {fresh.get('fresh_1h_pct')}%",
+        f"正常 {lv.get('normal')}｜注意 {lv.get('watch')}｜警戒 {lv.get('warning')}"
+        f"｜危險 {lv.get('danger')}｜無法判讀 {lv.get('unknown')}",
+        f"排除異常測值 {anom.get('excluded_sentinel_or_extreme_measurements')}"
+        f"｜可疑現值 {anom.get('suspect_current_values')}",
+        f"官方警戒判讀：{d.get('official_alert_judgement')}"
+        "（cannot_judge 時 demo 分級非官方、非安全）",
+    ]
+    hr = d.get("highest_ratio_to_warning")
+    if hr:
+        lines.append("最接近警戒門檻：" + fmt_station(hr))
+    lines.append(DISCLAIMER)
+    return "\n".join(lines)
+
+
 def fmt_stations(title, data, limit=10):
     stations = data.get("stations", [])
     lines = [f"{title}（共 {data.get('total', len(stations))} 站，顯示 {min(limit, len(stations))}）"]
@@ -97,6 +120,7 @@ def fmt_ncdr(data, limit=5):
 
 HELP = """🌊 台灣水位警戒 Bot（範例，非官方警戒）
 /dashboard — 全國儀表板彙總
+/indicators — 指標儀表板（完整度/異常/官方判讀）
 /warnings [縣市] — 注意以上測站（例：/warnings 桃園市）
 /county <縣市> — 該縣市測站（例：/county 桃園市）
 /station <關鍵字> — 搜尋測站（站名/鄉鎮/流域/站號）
@@ -161,6 +185,8 @@ class Bot:
             return f"✅ {h.get('service')} v{h.get('version')} status={h.get('status')}"
         if cmd == "/dashboard":
             return fmt_dashboard(self.api("/api/dashboard"))
+        if cmd == "/indicators":
+            return fmt_indicators(self.api("/api/indicators"))
         if cmd == "/warnings":
             params = {"limit": 10}
             if args:
@@ -329,6 +355,16 @@ def mock_api(path, params=None):
                 "counts": {"normal": 629, "watch": 59, "warning": 30,
                            "danger": 44, "unknown": 950},
                 "top_closest_to_warning": [MOCK_STATION], "stale": False}
+    if path == "/api/indicators":
+        return {"total_stations": 1712,
+                "levels": {"normal": 629, "watch": 59, "warning": 30,
+                           "danger": 44, "unknown": 950},
+                "completeness": {"with_value_pct": 88.0},
+                "freshness": {"fresh_1h_pct": 84.4},
+                "anomalies": {"excluded_sentinel_or_extreme_measurements": 11,
+                              "suspect_current_values": 3},
+                "official_alert_judgement": "cannot_judge",
+                "highest_ratio_to_warning": MOCK_STATION}
     if path in ("/api/warning-stations", "/api/stations"):
         return {"total": 1, "returned": 1, "stations": [MOCK_STATION], "stale": False}
     if path == "/api/ncdr":
@@ -344,7 +380,7 @@ def dry_run():
     bot = Bot([111], state, api=mock_api)
     sent = []
     cases = [
-        (111, "/help"), (111, "/health"), (111, "/dashboard"),
+        (111, "/help"), (111, "/health"), (111, "/dashboard"), (111, "/indicators"),
         (111, "/warnings 桃園市"), (111, "/county 桃園市"),
         (111, "/station 示範"), (111, "/ncdr"),
         (999, "/dashboard"),          # not whitelisted -> denied
@@ -367,7 +403,7 @@ def dry_run():
 def check_api():
     """Query the real local API and print formatted replies (no Telegram)."""
     bot = Bot([0], State(os.devnull))
-    for cmd in ("/health", "/dashboard", "/warnings", "/ncdr"):
+    for cmd in ("/health", "/dashboard", "/indicators", "/warnings", "/ncdr"):
         print(f"--- {cmd}\n{bot.handle(0, cmd)}\n")
 
 
