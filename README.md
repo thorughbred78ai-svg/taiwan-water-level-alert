@@ -52,7 +52,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8917`、前端內嵌、免金鑰），�
 ## 功能
 
 - 儀表板：各等級站數、1 小時新鮮站數、最新測值時間、縣市彙總、最接近警戒門檻前 10 站、來源與限制聲明
-- 地圖：Leaflet，OpenStreetMap／國土測繪中心 NLSC 電子地圖底圖，測站依等級著色（灰色＝無法判讀），點選詳情；座標缺失不硬放（`no_coordinates` 計數）
+- 地圖：MapLibre GL JS，OpenStreetMap／國土測繪中心 NLSC 電子地圖底圖，測站依等級著色（灰色＝無法判讀），點選詳情；座標缺失不硬放（`no_coordinates` 計數）
 - 篩選：縣市／等級／關鍵字（站名、鄉鎮、流域、站號）；示範門檻即時調整
 - 歷史趨勢：本機快照累積圖表（非官方歷史資料庫）；快照不足 2 點時提供標明示範的合成序列（虛線）
 - 淹水感測：IoW 都市淹水感知器需會員未串接；提供 CSV/GeoJSON 匯入（個資欄位自動捨棄）與 6 站合成示範資料（明標示範），示範深度門檻注意 ≥0.1 m／警戒 ≥0.3 m／危險 ≥0.5 m，地圖同圖呈現
@@ -178,7 +178,7 @@ Upstream responses are cached for 10 minutes; on fetch failure the stale cache i
 ## Features
 
 - Dashboard: counts per level, fresh-within-1-hour count, latest measurement time, county summary, top 10 closest to the warning threshold, sources and limitations
-- Map: Leaflet with OpenStreetMap / NLSC e-Map basemaps, stations colored by level (gray = Unknown), click for details; stations without coordinates are not placed (`no_coordinates` count)
+- Map: MapLibre GL JS with OpenStreetMap / NLSC e-Map basemaps, stations colored by level (gray = Unknown), click for details; stations without coordinates are not placed (`no_coordinates` count)
 - Filters: county / level / keyword (name, town, basin, station ID); adjustable demo thresholds
 - Trend chart: locally accumulated snapshots (not an official history archive); with fewer than 2 snapshots a clearly flagged synthetic demo series is drawn dashed
 - Flood sensors: IoW urban flood sensors require membership and are not connected; CSV/GeoJSON import (personal-data columns dropped) plus 6 synthetic demo sensors (flagged as demo), demo depth thresholds Watch >= 0.1 m / Warning >= 0.3 m / Danger >= 0.5 m, shown on the same map
@@ -267,3 +267,8 @@ The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (featu
 | [taoyuan-impact](https://github.com/thorughbred78ai-svg/taoyuan-impact) | Taoyuan disaster impact assessment platform | 8888 |
 | [river-smart-platform](https://github.com/thorughbred78ai-svg/river-smart-platform) | River smart platform | 8900 |
 | [taiwan-water-level-alert](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert) | Taiwan water-level alert & flood-sensor platform (this tool) | 8917 |
+
+## 地圖引擎 / Map engine
+
+- 繁體中文：互動地圖使用 MapLibre GL JS 4.7.1 與 OpenFreeMap 向量圖磚（OpenStreetMap 資料）；NLSC 臺灣通用電子地圖與 WMS 疊圖仍可切換。縮放、拖曳、popup 與搜尋行為維持不變；無資料或無法判讀時不標示安全。
+- English: Interactive maps use MapLibre GL JS 4.7.1 with OpenFreeMap vector tiles (OpenStreetMap data); NLSC e-Map raster and WMS overlays remain switchable. Zoom, pan, popups and search are preserved; missing or cannot-judge data is never shown as safe.
