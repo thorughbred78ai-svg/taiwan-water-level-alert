@@ -1,13 +1,17 @@
 name: Release-plz
 
-on:
+"on":
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege, declared per job below. release-plz never
+# publishes to crates.io (publish = false, git_only = true in
+# release-plz.toml), so no registry token is provided.
+permissions: {}
 
 jobs:
-  # Tag + GitHub release only after a release PR is merged
-  # (release_always = false in release-plz.toml; publish = false, no crates.io).
+  # Create git tag + GitHub release after a release PR is merged.
   release-plz-release:
     name: Release-plz release
     runs-on: ubuntu-latest
@@ -20,7 +24,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run release-plz
+      - name: Run release-plz release
         uses: release-plz/action@v0.5
         with:
           command: release
@@ -35,7 +39,7 @@ jobs:
       contents: write
       pull-requests: write
     concurrency:
-      group: release-plz-${{ github.ref }}
+      group: release-plz-pr-${{ github.ref }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +47,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run release-plz
+      - name: Run release-plz release-pr
         uses: release-plz/action@v0.5
         with:
           command: release-pr

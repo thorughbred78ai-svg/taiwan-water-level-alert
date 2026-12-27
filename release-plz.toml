@@ -1,8 +1,7 @@
 # release-plz: changelog + git tag + GitHub release only.
-# publish = false / git_only = true: never publishes to crates.io;
-# versions are tracked from git tags (v{{version}}).
-# release_always = false: tagging/releasing happens only when the
-# release PR opened by release-plz is merged.
+# publish = false and git_only = true: never publishes to crates.io;
+# versions are tracked from git tags. release_always = false:
+# tagging/releasing happens only when the release PR is merged.
 [workspace]
 changelog_update = true
 git_release_enable = true
@@ -19,3 +18,5 @@ git_release_enable = true
 git_tag_enable = true
 git_only = true
 publish = false
+git_tag_name = "v{{ version }}"
+git_release_name = "{{ package }} v{{ version }}"
