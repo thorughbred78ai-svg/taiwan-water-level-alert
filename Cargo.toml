@@ -7,10 +7,10 @@ license = "MIT"
 
 [features]
 default = ["mimalloc"]
-mimalloc = ["dep:mimalloc"]
-
+mimalloc = ["service-core/mimalloc"]
 [dependencies]
-mimalloc = { version = "3", optional = true, default-features = false }
+tw-data-utils = { git = "https://github.com/thorughbred78ai-svg/taiwan-shared-crates.git", tag = "v0.1.0" }
+service-core = { git = "https://github.com/thorughbred78ai-svg/taiwan-shared-crates.git", tag = "v0.1.0", features = ["runtime"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
