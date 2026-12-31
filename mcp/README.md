@@ -71,7 +71,7 @@ def get_stations(county="", level="", limit=100):
 ```bash
 curl http://127.0.0.1:8917/api/health
 curl 'http://127.0.0.1:8917/api/dashboard'
-curl -G http://127.0.0.1:8917/api/stations --data-urlencode 'county=桃園市' -d 'level=warning'
+curl -G http://127.0.0.1:8917/api/stations --data-urlencode 'county=<縣市名稱>' -d 'level=warning'
 ```
 
 ## 限制 / Limitations

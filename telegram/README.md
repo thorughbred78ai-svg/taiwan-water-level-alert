@@ -19,7 +19,7 @@
 | `/start`、`/help` | 指令清單 | — |
 | `/dashboard` | 全國儀表板彙總（各等級站數、最接近警戒前 5 站） | `GET /api/dashboard` |
 | `/indicators` | 指標儀表板（完整度/新鮮度/異常計數/官方判讀，cannot_judge 非安全） | `GET /api/indicators` |
-| `/warnings [縣市]` | 注意以上測站，例 `/warnings 桃園市` | `GET /api/warning-stations` |
+| `/warnings [縣市]` | 注意以上測站，例 `/warnings <縣市名稱>` | `GET /api/warning-stations` |
 | `/county <縣市>` | 該縣市測站 | `GET /api/stations?county=` |
 | `/station <關鍵字>` | 搜尋測站（站名/鄉鎮/流域/站號） | `GET /api/stations?q=` |
 | `/ncdr` | NCDR 即時防災警戒前 5 則 | `GET /api/ncdr` |
@@ -101,7 +101,7 @@ Creator: HHHuang, MIT.
 | `/start`, `/help` | Command list | — |
 | `/dashboard` | Nationwide summary (counts per level, top 5 closest to warning) | `GET /api/dashboard` |
 | `/indicators` | Indicator dashboard (completeness/freshness/anomalies/official judgement; cannot_judge is not safe) | `GET /api/indicators` |
-| `/warnings [county]` | Watch-and-above stations, e.g. `/warnings 桃園市` | `GET /api/warning-stations` |
+| `/warnings [county]` | Watch-and-above stations, e.g. `/warnings <county>` | `GET /api/warning-stations` |
 | `/county <county>` | Stations in a county | `GET /api/stations?county=` |
 | `/station <keyword>` | Search stations (name/town/basin/ID) | `GET /api/stations?q=` |
 | `/ncdr` | Latest 5 NCDR disaster alerts | `GET /api/ncdr` |

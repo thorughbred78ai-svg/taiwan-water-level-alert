@@ -70,7 +70,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8917`、前端內嵌、免金鑰），�
 GET    /api/health
 GET    /api/sources
 GET    /api/dashboard?watch=1.5&warning=2.5&danger=3.5
-GET    /api/stations?county=桃園市&level=warning&q=&limit=200&watch=&warning=&danger=
+GET    /api/stations?county=<縣市名稱>&level=warning&q=&limit=200&watch=&warning=&danger=
 GET    /api/stations.geojson?county=&level=&q=&limit=5000
 GET    /api/warning-stations?county=&limit=500
 GET    /api/ncdr?q=&limit=100
