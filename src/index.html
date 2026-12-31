@@ -40,6 +40,38 @@ canvas#trend,canvas#ts-chart{width:100%;height:220px;border:1px solid var(--line
 .tab-btn.on{background:var(--accent);color:#fff;font-weight:700}
 footer{color:var(--muted);font-size:12px;padding:10px 20px 30px;max-width:1280px;margin:0 auto}
 </style>
+<script>/* hh-theme-v1 pre-paint: stored choice wins, else system preference */
+(function(){try{var t=localStorage.getItem("hhhuang-theme");
+if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}
+document.documentElement.dataset.theme=t;}catch(e){
+document.documentElement.dataset.theme=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}})();
+</script>
+<style>/* hh-theme-v1: Primer (GitHub) colour tokens + Linear type/radius/shadow.
+   Shared by geosecure / water-hub / gis-ai / Pages index / service template.
+   Canonical copy + rollout for the other 56: taiwan-shared-crates/docs/UI-THEME.md */
+:root{color-scheme:light;--bg:#f6f8fa;--canvas:#fff;--surface:#fff;--surface2:#eef1f4;--subtle:#f6f8fa;--text:#1f2328;--fg:#1f2328;--muted:#59636e;--border:#d0d7de;--accent:#0969da;--accent-bg:#ddf4ff;--ok:#1a7f37;--warn:#9a6700;--warn-bg:#fff8c5;--radius:12px;--shadow:0 1px 2px rgba(31,35,40,.06),0 8px 24px rgba(31,35,40,.06)}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1117;--canvas:#0d1117;--surface:#161b22;--surface2:#1a2029;--subtle:#161b22;--text:#e6edf3;--fg:#e6edf3;--muted:#9198a1;--border:#30363d;--accent:#4493f8;--accent-bg:#0c2d6b;--ok:#3fb950;--warn:#d29922;--warn-bg:#2a2110;--shadow:none}
+body{background:var(--bg)!important;color:var(--text)!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC",system-ui,sans-serif;letter-spacing:-.011em;transition:background-color .15s ease,color .15s ease}
+header,.topbar{background:var(--surface)!important;color:var(--text)!important;border-bottom:1px solid var(--border)}
+h1,h2,h3{letter-spacing:-.02em}
+.card,.geo-card,section.panel,.stat,.searchbox{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important;border-radius:var(--radius);box-shadow:var(--shadow)}
+button,select,input,textarea{background:var(--subtle)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:8px}
+button:hover,select:hover{border-color:var(--accent)!important;color:var(--accent)!important}
+button#ask,button#report,.btn.primary{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important}
+#themeToggle{font-weight:600;cursor:pointer;padding:6px 12px;white-space:nowrap}
+.searchbox input{background:transparent!important;border:0!important}
+a{color:var(--accent)}
+code,pre{background:var(--subtle)!important;color:var(--text)!important;border-color:var(--border)!important;border-radius:6px}
+small,.small,.sub,.desc,.repo{color:var(--muted)!important}
+#bar,#ogcbar{background:var(--subtle)!important;color:var(--text)!important;border-color:var(--border)!important}
+.warn{background:var(--warn-bg)!important;color:var(--text)!important}
+.chip,.tag,.geo-links a{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+.chip[aria-pressed="true"]{background:var(--text)!important;color:var(--bg)!important}
+.geo-badge,.mod,.badge:not(.live):not(.snapshot):not(.cannot_judge):not(.ok){background:var(--accent-bg)!important;color:var(--accent)!important}
+div[style*="background:#f6f8fa"],div[style*="background:#ecfeff"],div[style*="background:#fff7ed"],div[style*="background:#f0fdf4"],div[style*="background:#fdf2f8"]{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){body{transition:none}}
+</style>
 </head>
 <body>
 <header>
@@ -1239,6 +1271,62 @@ loadMain().then(()=>{if(lastStations.length)selectStation(lastStations[0].statio
   document.getElementById("kpis").innerHTML=`<div class="card">${esc(t("failed"))}: ${esc(e.message)}</div>`});
 loadFlood().catch(()=>{});loadNcdr().catch(()=>{});loadSubs().catch(()=>{});
 loadSources().catch(()=>{});loadThresholdStatus().catch(()=>{});
+</script>
+
+<!-- batchA flagship parity: theme toggle + AI status + i18n6 (partial) -->
+<section id="batcha-card" style="margin:16px;padding:14px;border:1px solid var(--border,#8884);border-radius:12px;background:var(--surface,transparent);color:var(--text,inherit)" aria-label="Local AI status and evidence labelling">
+<h2 data-i18n6="title">本機 AI 狀態 / Local AI Status</h2>
+<p data-i18n6="desc">啟停僅切換本服務 AI 閘門，不啟停共用 Ollama；負載/溫度自動降載（≥85°C 降模型、≥90°C 延後推論且不升級雲端）；讀不到負載/溫度為 cannot_judge，不代表閒置或安全。AI 輸出需專家最終判斷。</p>
+<p><button id="baAiStart" type="button">▶ 啟動 / Start</button>
+<button id="baAiStop" type="button">■ 停止 / Stop</button>
+<button id="baAiRefresh" type="button">↻ 狀態 / Status</button>
+<label>🌐 <select id="baLang" aria-label="Language (partial translation)">
+<option value="zh-TW">繁體中文</option><option value="en">English</option>
+<option value="ja">日本語</option><option value="ko">한국어</option>
+<option value="fr">Français</option><option value="de">Deutsch</option></select></label></p>
+<pre id="baAiOut" style="white-space:pre-wrap;font-size:13px">…</pre>
+<p data-i18n6="evidence">證據標示：observed 實測／satellite 衛星／model 模型／registry 登錄／statistics 統計／cannot_judge 無法判讀（不等於安全）。PMTiles 狀態見 <code>GET /api/evidence</code>；未整合者明示 cannot_judge，不假造。</p>
+<p data-i18n6="offline">離線：本機服務可離線啟動；CDN/圖磚/上游即時資料需連網，斷網時可能空白、缺漏或過期，不得視為即時或安全結論。無 service worker 離線快取（除非本套另有說明）。</p>
+<p><small data-i18n6="partial">六語為部分翻譯：僅本卡與主要文案，未譯內容維持繁體中文／英文並如實標示。</small></p>
+</section>
+<script>
+(function(){
+var T={
+"zh-TW":{title:"本機 AI 狀態 / Local AI Status",desc:"啟停僅切換本服務 AI 閘門，不啟停共用 Ollama；負載/溫度自動降載（≥85°C 降模型、≥90°C 延後推論且不升級雲端）；讀不到負載/溫度為 cannot_judge，不代表閒置或安全。AI 輸出需專家最終判斷。",evidence:"證據標示：observed 實測／satellite 衛星／model 模型／registry 登錄／statistics 統計／cannot_judge 無法判讀（不等於安全）。PMTiles 狀態見 GET /api/evidence；未整合者明示 cannot_judge，不假造。",offline:"離線：本機服務可離線啟動；CDN/圖磚/上游即時資料需連網，斷網時可能空白、缺漏或過期，不得視為即時或安全結論。",partial:"六語為部分翻譯：僅本卡與主要文案，未譯內容維持繁體中文／英文並如實標示。"},
+"en":{title:"Local AI Status",desc:"Start/stop toggles this service's AI gate only (shared Ollama untouched); load/temperature auto-downshift (>=85C smaller model, >=90C inference deferred, no cloud escalation); unreadable load/temperature is cannot_judge, never idle/safe. AI output needs expert final judgement.",evidence:"Evidence labels: observed / satellite / model / registry / statistics / cannot_judge (not safe). PMTiles status: GET /api/evidence; not integrated = cannot_judge, never fabricated.",offline:"Offline: the local service starts offline; CDN/tiles/upstream realtime data need connectivity and may be blank, missing or stale offline — never treat as live or safe.",partial:"Six languages are a partial translation: this card and main copy only; untranslated content stays in Traditional Chinese / English, labelled as such."},
+"ja":{title:"ローカル AI 状態",desc:"開始/停止は本サービスの AI ゲートのみ（共有 Ollama は不変）；負荷/温度で自動降載（85°C以上で小モデル、90°C以上で推論延期・クラウド昇格なし）；読取不可は cannot_judge（安全ではない）。",evidence:"証拠ラベル：observed/satellite/model/registry/statistics/cannot_judge。PMTiles 状態は GET /api/evidence、未統合は cannot_judge。",offline:"オフライン：ローカルサービスは起動可能。CDN/タイル/リアルタイムデータは接続必須で、欠落・古い可能性あり。",partial:"6言語は部分翻訳です。未翻訳部分は繁体字中国語/英語のまま明示します。"},
+"ko":{title:"로컬 AI 상태",desc:"시작/중지는 이 서비스의 AI 게이트만 전환(공유 Ollama 유지); 부하/온도 자동 하향(85°C 이상 작은 모델, 90°C 이상 추론 연기, 클라우드 승격 없음); 읽을 수 없으면 cannot_judge(안전 아님).",evidence:"증거 라벨: observed/satellite/model/registry/statistics/cannot_judge. PMTiles 상태는 GET /api/evidence, 미통합은 cannot_judge.",offline:"오프라인: 로컬 서비스는 시작 가능. CDN/타일/실시간 데이터는 연결 필요, 누락·오래됨 가능.",partial:"6개 언어는 부분 번역입니다. 미번역 내용은 번체 중국어/영어로 표시됩니다."},
+"fr":{title:"État de l'IA locale",desc:"Démarrer/arrêter ne bascule que la porte IA de ce service (Ollama partagé inchangé) ; charge/température : modèle réduit dès 85°C, inférence différée dès 90°C sans escalade cloud ; illisible = cannot_judge (pas sûr).",evidence:"Preuves : observed/satellite/model/registry/statistics/cannot_judge. PMTiles : GET /api/evidence ; non intégré = cannot_judge.",offline:"Hors ligne : le service local démarre ; CDN/tuiles/données temps réel exigent une connexion (vides, manquantes ou périmées possibles).",partial:"Six langues en traduction partielle ; le non-traduit reste en chinois traditionnel / anglais, indiqué comme tel."},
+"de":{title:"Lokaler KI-Status",desc:"Start/Stopp schaltet nur das KI-Gate dieses Dienstes (gemeinsames Ollama unverändert); Last/Temperatur: ab 85°C kleineres Modell, ab 90°C Inferenz aufgeschoben, keine Cloud-Eskalation; unlesbar = cannot_judge (nicht sicher).",evidence:"Belegklassen: observed/satellite/model/registry/statistics/cannot_judge. PMTiles: GET /api/evidence; nicht integriert = cannot_judge.",offline:"Offline: lokaler Dienst startet; CDN/Kacheln/Echtzeitdaten brauchen Verbindung (leer, fehlend oder veraltet möglich).",partial:"Sechs Sprachen sind eine Teilübersetzung; Unübersetztes bleibt Traditionelles Chinesisch / Englisch und ist gekennzeichnet."}};
+var out=document.getElementById('baAiOut');
+function show(j){var l=j.load||{},p=j.auto_params||{};
+ out.textContent='AI: '+(j.ai_enabled?'啟動 enabled':'停止 stopped')+' · '+j.effective_state+
+ '\nOllama: '+(j.ollama_reachable?'reachable':'cannot_judge')+' · load tier: '+j.load_tier+
+ (l.status==='measured'?(' (load1='+l.load1+'/'+l.cpus+', temp='+(l.cpu_temp_c==null?'cannot_judge':l.cpu_temp_c+'°C')+'/90°C)'):' (cannot_judge)')+
+ '\nauto: model='+p.model+', concurrency='+p.max_concurrency+', timeout='+p.timeout_secs+'s, cloud='+(p.cloud_escalation_allowed?'allowed <0.80':'off');}
+function load(){fetch('/api/ai/status').then(function(r){return r.json();}).then(show).catch(function(){out.textContent='cannot_judge';});}
+function act(p){fetch(p,{method:'POST'}).then(function(r){return r.json();}).then(show).catch(function(){out.textContent='cannot_judge';});}
+document.getElementById('baAiStart').addEventListener('click',function(){act('/api/ai/start');});
+document.getElementById('baAiStop').addEventListener('click',function(){act('/api/ai/stop');});
+document.getElementById('baAiRefresh').addEventListener('click',load);
+var sel=document.getElementById('baLang');
+function apply(lang){var d=T[lang]||T['zh-TW'];
+ document.querySelectorAll('#batcha-card [data-i18n6]').forEach(function(el){var k=el.getAttribute('data-i18n6');if(d[k])el.textContent=d[k];});
+ sel.value=lang;try{localStorage.setItem('hhhuang-lang6',lang);}catch(e){}}
+sel.addEventListener('change',function(){apply(sel.value);});
+var init=null;try{init=localStorage.getItem('hhhuang-lang6');}catch(e){}
+if(!init){var q=new URLSearchParams(location.search).get('lang');if(q&&T[q])init=q;}
+apply(init&&T[init]?init:'zh-TW');load();
+/* theme toggle button (fixed, no layout change) */
+var btn=document.createElement('button');btn.id='themeToggle';btn.type='button';
+btn.setAttribute('aria-label','日間／夜間切換 Theme toggle');
+btn.style.cssText='position:fixed;right:14px;bottom:14px;z-index:9999;padding:8px 14px;border-radius:999px;cursor:pointer;font-weight:600;box-shadow:var(--shadow,0 2px 8px rgba(0,0,0,.2))';
+function render(){var dark=document.documentElement.dataset.theme==='dark';
+ btn.textContent=dark?'☀ 日間 / Light':'☾ 夜間 / Dark';btn.setAttribute('aria-pressed',dark?'true':'false');}
+btn.addEventListener('click',function(){var n=document.documentElement.dataset.theme==='dark'?'light':'dark';
+ document.documentElement.dataset.theme=n;try{localStorage.setItem('hhhuang-theme',n);}catch(e){}render();});
+document.body.appendChild(btn);render();
+})();
 </script>
 </body>
 </html>

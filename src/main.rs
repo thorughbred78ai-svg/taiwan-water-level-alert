@@ -2002,6 +2002,39 @@ async fn health() -> Response {
 // ---------- systemd socket activation + idle auto-exit (house pattern) ----------
 
 
+
+// ---- Batch A flagship parity: local AI gate + evidence labelling ----
+// Start/stop toggles only this service's AI gate (shared Ollama untouched).
+// Load/temperature: >=90C defers, >=85C downshifts (see ai_status.rs);
+// unreadable load/temperature is cannot_judge, never "idle/safe".
+mod ai_status;
+static AI_GATE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+async fn ai_status_h() -> axum::Json<serde_json::Value> {
+    axum::Json(ai_status::status_json(
+        AI_GATE.load(std::sync::atomic::Ordering::Relaxed)))
+}
+async fn ai_start_h() -> axum::Json<serde_json::Value> {
+    AI_GATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    ai_status_h().await
+}
+async fn ai_stop_h() -> axum::Json<serde_json::Value> {
+    AI_GATE.store(false, std::sync::atomic::Ordering::Relaxed);
+    ai_status_h().await
+}
+async fn evidence_h() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "schema": "tw-evidence-label/1",
+        "evidence_classes": ["observed","satellite","model","registry",
+                             "statistics","cannot_judge"],
+        "pmtiles": "cannot_judge",
+        "pmtiles_note_zh": "本套尚未整合 PMTiles 單檔圖磚，明示 cannot_judge，不假造；既有圖層/格式維持原狀",
+        "pmtiles_note_en": "PMTiles single-file tiles are not integrated in this package yet: declared cannot_judge, never fabricated; existing layers/formats unchanged",
+        "cannot_judge_note": "cannot_judge 不代表安全/良好；缺資料不臆測",
+        "creator": "HHHuang", "license": "MIT"
+    }))
+}
+
 #[tokio::main]
 async fn main() {
     let state_dir = PathBuf::from(std::env::var("STATE_DIR").unwrap_or_else(|_| "data".into()));
@@ -2014,7 +2047,7 @@ async fn main() {
         snapshots: Arc::new(Mutex::new(load_json(&state_dir, "snapshots.json"))),
         state_dir,
     };
-    let app = Router::new()
+    let app = Router::new().route("/api/ai/status", axum::routing::get(ai_status_h)).route("/api/ai/start", axum::routing::post(ai_start_h)).route("/api/ai/stop", axum::routing::post(ai_stop_h)).route("/api/evidence", axum::routing::get(evidence_h))
         .route("/", get(|| async { Html(INDEX) }))
         .route("/api/health", get(health))
         .route("/api/sources", get(sources))
