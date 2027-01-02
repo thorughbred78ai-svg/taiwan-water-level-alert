@@ -9,8 +9,8 @@ license = "MIT"
 default = ["mimalloc"]
 mimalloc = ["service-core/mimalloc"]
 [dependencies]
-tw-data-utils = { git = "https://github.com/thorughbred78ai-svg/taiwan-shared-crates.git", tag = "v0.1.0" }
-service-core = { git = "https://github.com/thorughbred78ai-svg/taiwan-shared-crates.git", tag = "v0.1.0", features = ["runtime"] }
+tw-data-utils = { package = "hh-tw-data-utils", version = "0.1.0", path = "../taiwan-shared-crates/crates/tw-data-utils" }
+service-core = { package = "hh-service-core", version = "0.1.0", path = "../taiwan-shared-crates/crates/service-core", features = ["runtime"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
