@@ -20,7 +20,7 @@
 
 ## 繁體中文
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
 
 ![主畫面截圖 Screenshot](docs/screenshot.png)
 
@@ -150,13 +150,13 @@ curl http://127.0.0.1:8917/api/health
 
 ## English
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-water-level-alert)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water-Open%20Series-0d6e9f)](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert)
 
 ![Screenshot](docs/screenshot.png)
 
 **Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-water-level-alert.git && cd taiwan-water-level-alert && cargo run --release`, then open <http://127.0.0.1:8917>. A prebuilt Linux x86_64 binary is on [Releases](https://github.com/thorughbred78ai-svg/taiwan-water-level-alert/releases).
 
-Creator: HHHuang. License: MIT (see LICENSE). No header logo, no keys, no personal data.
+Creator: HHHuang. License: MIT OR Apache-2.0 (see LICENSE). No header logo, no keys, no personal data.
 
 > **Not an official warning service.** Demo thresholds require authority approval; "Unknown" does not mean safe. Follow official announcements and call 119 in an emergency. Program/AI output requires professional judgment and must not be the sole basis for official decisions or warnings.
 

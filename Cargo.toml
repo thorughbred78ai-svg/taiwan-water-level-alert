@@ -3,7 +3,7 @@ name = "taiwan-water-level-alert"
 version = "1.2.0"
 edition = "2021"
 description = "台灣水位警戒/淹水感測整合平台 / Taiwan water-level alert and flood-sensor integration platform: WRA IoW river/drainage levels, demo/imported alert thresholds, NCDR alerts, flood-sensor import"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 
 [features]
 default = ["mimalloc"]
